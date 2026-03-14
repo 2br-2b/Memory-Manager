@@ -28,7 +28,7 @@ class TagCache:
         """Set the async function to call when cache needs refreshing."""
         self._loader = loader
 
-    async def get_tree(self) -> TagTree:
+    async def get_tree(self) -> Optional[TagTree]:
         async with self._lock:
             if self._is_stale():
                 if self._loader:

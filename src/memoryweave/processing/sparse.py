@@ -6,7 +6,6 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
-from typing import Optional
 
 import mmh3
 from qdrant_client.models import SparseVector
@@ -43,7 +42,7 @@ class BM25SparseEncoder:
     def __init__(
         self,
         avg_doc_length: float = 50.0,
-        idf_table: Optional[dict[int, float]] = None,
+        idf_table: dict[int, float] | None = None,
     ):
         self.avg_doc_length = avg_doc_length
         self._idf_table: dict[int, float] = idf_table or {}
@@ -93,7 +92,7 @@ def _tokenize(text: str) -> list[str]:
 # Rough corpus frequency estimates for common English words.
 # Used to compute information density without a full corpus.
 # High-frequency words (very common) have values close to 1.0.
-_COMMON_WORD_FREQ: dict[str, float] = {
+_COMMON_WORD_FREQ: set[str] = {
     "said", "like", "good", "going", "think", "know", "want", "need",
     "make", "time", "year", "day", "way", "man", "woman", "child",
     "okay", "sure", "yes", "right", "thing", "really", "actually",

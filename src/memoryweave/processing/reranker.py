@@ -50,10 +50,11 @@ class CrossEncoderReranker:
 
         loop = asyncio.get_event_loop()
         pairs = [(query, c.memory.content) for c in candidates]
+        model = self._model
 
         scores = await loop.run_in_executor(
             self._executor,
-            lambda: self._model.predict(pairs).tolist(),
+            lambda: model.predict(pairs).tolist(),
         )
 
         reranked = sorted(

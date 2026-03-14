@@ -49,7 +49,9 @@ class PostgresStore:
             await self._pool.close()
 
     @asynccontextmanager
-    async def acquire(self) -> AsyncIterator[asyncpg.Connection]:
+    async def acquire(self) -> AsyncIterator[asyncpg.pool.PoolConnectionProxy]:
+        if self._pool is None:
+            raise RuntimeError("PostgresStore not connected")
         async with self._pool.acquire() as conn:
             yield conn
 
@@ -220,9 +222,9 @@ class PostgresStore:
         offset = (page - 1) * page_size
 
         async with self.acquire() as conn:
-            total = await conn.fetchval(
+            total = (await conn.fetchval(
                 f"SELECT COUNT(*) FROM memory_records WHERE {where}", *params
-            )
+            )) or 0
             rows = await conn.fetch(
                 f"SELECT * FROM memory_records WHERE {where} "
                 f"ORDER BY pinned DESC, {order} "
@@ -340,7 +342,7 @@ class PostgresStore:
         return {
             "total_memories": total,
             "valid_memories": valid,
-            "invalid_memories": total - valid,
+            "invalid_memories": (total or 0) - (valid or 0),
             "pinned_memories": pinned,
             "by_type": {r["memory_type"]: r["cnt"] for r in by_type},
             "top_tags": [{"path": r["tag"], "count": r["cnt"]} for r in top_tags],
@@ -373,8 +375,8 @@ class PostgresStore:
     async def load_full_tag_tree(self) -> TagTree:
         async with self.acquire() as conn:
             rows = await conn.fetch("SELECT * FROM tag_nodes ORDER BY depth ASC, path ASC")
-        nodes = {r["path"]: dict(r) for r in rows}
-        roots = [p for p, n in nodes.items() if not n.get("parent_path")]
+        nodes = {r["path"]: TagNode(**dict(r)) for r in rows}
+        roots = [p for p, n in nodes.items() if not n.parent_path]
         return TagTree(nodes=nodes, roots=roots)
 
     async def get_tag_node(self, path: str) -> Optional[dict]:
@@ -396,6 +398,8 @@ class PostgresStore:
                 path, label, parent_path or (path.rsplit(".", 1)[0] if "." in path else None),
                 description, depth,
             )
+        if row is None:
+            raise RuntimeError(f"INSERT INTO tag_nodes returned no row for path={path!r}")
         return dict(row)
 
     async def update_tag(self, path: str, description: Optional[str] = None) -> Optional[dict]:
@@ -432,7 +436,7 @@ class PostgresStore:
             await self._update_tag_memory_counts(conn)
         return count
 
-    async def _update_tag_memory_counts(self, conn: asyncpg.Connection) -> None:
+    async def _update_tag_memory_counts(self, conn: asyncpg.pool.PoolConnectionProxy) -> None:
         await conn.execute(
             """
             UPDATE tag_nodes tn
@@ -448,7 +452,7 @@ class PostgresStore:
         """Insert the seed tag vocabulary if the table is empty."""
         async with self.acquire() as conn:
             count = await conn.fetchval("SELECT COUNT(*) FROM tag_nodes")
-            if count > 0:
+            if (count or 0) > 0:
                 return
 
         seed = [
@@ -479,7 +483,7 @@ class PostgresStore:
         ]
         for path, parent, desc in seed:
             await self.create_tag(path, desc, parent)
-        logger.info("Seeded initial tag vocabulary", count=len(seed))
+        logger.info("Seeded initial tag vocabulary [count=%s]", len(seed))
 
     # ─────────────────────────────────────────────────────────────
     # Job queue (SKIP LOCKED)
@@ -594,7 +598,7 @@ class PostgresStore:
             try:
                 conn = await asyncpg.connect(dsn=self.settings.dsn)
                 await conn.add_listener(channel, lambda *_: asyncio.create_task(callback()))
-                logger.debug("Listening for Postgres notifications", channel=channel)
+                logger.debug("Listening for Postgres notifications [channel=%s]", channel)
                 # Keep the connection alive
                 while True:
                     await asyncio.sleep(30)
@@ -602,7 +606,7 @@ class PostgresStore:
             except asyncio.CancelledError:
                 return
             except Exception as e:
-                logger.warning("Notification listener error, reconnecting", error=str(e))
+                logger.warning("Notification listener error, reconnecting [error=%s]", e)
                 await asyncio.sleep(5)
 
     # ─────────────────────────────────────────────────────────────

@@ -42,14 +42,17 @@ async def run_migrations(dsn: str) -> None:
             # Import and run the upgrade() function
             import importlib.util
             spec = importlib.util.spec_from_file_location(path.stem, path)
+            if spec is None or spec.loader is None:
+                logger.warning("Could not load migration spec for %s, skipping", path)
+                continue
             mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
+            spec.loader.exec_module(mod)  # type: ignore[union-attr]
 
             revision = getattr(mod, "revision", path.stem)
             if revision in applied:
                 continue
 
-            logger.info("Applying migration", revision=revision)
+            logger.info("Applying migration [revision=%s]", revision)
             # Run the upgrade SQL inside a transaction
             async with conn.transaction():
                 # mod.upgrade() uses op.execute() which we mock with a simple runner
@@ -58,7 +61,7 @@ async def run_migrations(dsn: str) -> None:
                 await conn.execute(
                     "INSERT INTO alembic_version (version_num) VALUES ($1)", revision
                 )
-            logger.info("Migration applied", revision=revision)
+            logger.info("Migration applied [revision=%s]", revision)
 
     finally:
         await conn.close()
@@ -84,12 +87,12 @@ class _SQLRunner:
             execute=self._collect_sql
         )
         fake_alembic = types.ModuleType("alembic")
-        fake_alembic.op = fake_op
+        fake_alembic.op = fake_op  # type: ignore[attr-defined]
         sys.modules.setdefault("alembic", fake_alembic)
-        sys.modules.setdefault("alembic.op", fake_op)
+        sys.modules.setdefault("alembic.op", fake_op)  # type: ignore[arg-type]
 
         # Patch op in the migration module's globals
-        mod.op = fake_op
+        mod.op = fake_op  # type: ignore[attr-defined]
         mod.upgrade()
 
         # Run all collected SQL statements

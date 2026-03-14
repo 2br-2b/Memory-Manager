@@ -31,7 +31,7 @@ class IngestionWorker:
 
     async def run(self) -> None:
         self._running = True
-        logger.info("Ingestion worker started", worker_id=self.worker_id)
+        logger.info("Ingestion worker started [worker_id=%s]", self.worker_id)
 
         while self._running:
             try:
@@ -41,46 +41,33 @@ class IngestionWorker:
                     continue
 
                 logger.debug(
-                    "Processing job",
-                    job_id=str(job.id),
-                    user_id=job.user_id,
-                    worker_id=self.worker_id,
+                    "Processing job [job_id=%s user_id=%s worker_id=%s]",
+                    job.id, job.user_id, self.worker_id,
                 )
 
                 try:
                     facts = await self.ingestion_service.process_job(job)
                     await self.postgres.complete_job(job.id, facts)
-                    logger.info(
-                        "Job complete",
-                        job_id=str(job.id),
-                        facts_extracted=facts,
-                    )
+                    logger.info("Job complete [job_id=%s facts_extracted=%s]", job.id, facts)
                 except Exception as e:
                     delay = 30 * (2 ** min(job.retry_count, 4))  # cap at ~8 min
                     if job.retry_count < 3:
                         await self.postgres.fail_job(job.id, str(e), requeue_delay_seconds=delay)
                         logger.warning(
-                            "Job failed, requeuing",
-                            job_id=str(job.id),
-                            retry=job.retry_count + 1,
-                            delay=delay,
-                            error=str(e),
+                            "Job failed, requeuing [job_id=%s retry=%s delay=%s error=%s]",
+                            job.id, job.retry_count + 1, delay, e,
                         )
                     else:
                         await self.postgres.fail_job(job.id, str(e))
-                        logger.error(
-                            "Job failed permanently",
-                            job_id=str(job.id),
-                            error=str(e),
-                        )
+                        logger.error("Job failed permanently [job_id=%s error=%s]", job.id, e)
 
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                logger.error("Worker crash", worker_id=self.worker_id, error=str(e))
+                logger.error("Worker crash [worker_id=%s error=%s]", self.worker_id, e)
                 await asyncio.sleep(1)
 
-        logger.info("Ingestion worker stopped", worker_id=self.worker_id)
+        logger.info("Ingestion worker stopped [worker_id=%s]", self.worker_id)
 
     def stop(self) -> None:
         self._running = False
@@ -106,8 +93,8 @@ async def periodic_qdrant_resync(postgres: PostgresStore, qdrant, embedder, spar
                 except Exception:
                     pass
             if synced:
-                logger.info("Qdrant resync complete", synced=synced)
+                logger.info("Qdrant resync complete [synced=%s]", synced)
         except asyncio.CancelledError:
             break
         except Exception as e:
-            logger.error("Resync task error", error=str(e))
+            logger.error("Resync task error [error=%s]", e)

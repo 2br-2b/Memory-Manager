@@ -21,10 +21,10 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import litellm
-from litellm import acompletion
+from litellm import ModelResponse, acompletion
 
 from memoryweave.config import PipelineLLMSettings
 
@@ -60,7 +60,7 @@ class PipelineLLMProvider:
         max_tokens: int = 1000,
     ) -> str:
         """Raw completion — returns the assistant message content as a string."""
-        response = await acompletion(
+        raw_response = await acompletion(
             messages=[
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
@@ -68,7 +68,9 @@ class PipelineLLMProvider:
             max_tokens=max_tokens,
             **self._kwargs,
         )
-        return response.choices[0].message.content.strip()
+        response = cast(ModelResponse, raw_response)
+        content = response.choices[0].message.content
+        return content.strip() if content is not None else ""
 
     async def complete_json(
         self,
@@ -97,7 +99,7 @@ class PipelineLLMProvider:
         if parsed2 is not None:
             return parsed2
 
-        logger.error("JSON parse failed after retry", raw=raw2)
+        logger.error("JSON parse failed after retry [raw=%s]", raw2)
         raise ValueError(f"LLM did not return valid JSON after retry: {raw2[:200]}")
 
     async def health_check(self) -> bool:
@@ -105,7 +107,7 @@ class PipelineLLMProvider:
             await self.complete("You are a health check.", "Reply with: ok", max_tokens=5)
             return True
         except Exception as e:
-            logger.warning("Pipeline LLM health check failed", error=str(e))
+            logger.warning("Pipeline LLM health check failed [error=%s]", e)
             return False
 
 

@@ -81,7 +81,7 @@ class SentenceTransformerEmbeddingProvider(EmbeddingProvider):
 
         model_name = settings.model
         self.model = SentenceTransformer(model_name, device="cpu")
-        self._dimension = self.model.get_sentence_embedding_dimension()
+        self._dimension = self.model.get_sentence_embedding_dimension() or settings.dimension
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="embedder")
 
     @property

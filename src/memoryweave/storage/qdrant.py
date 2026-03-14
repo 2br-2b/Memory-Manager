@@ -12,6 +12,8 @@ from uuid import UUID
 
 from qdrant_client import AsyncQdrantClient
 from qdrant_client.models import (
+    Condition,
+    DatetimeRange,
     Distance,
     FieldCondition,
     Filter,
@@ -23,7 +25,6 @@ from qdrant_client.models import (
     PayloadSchemaType,
     PointStruct,
     Prefetch,
-    QuantizationType,
     Range,
     ScalarQuantization,
     ScalarQuantizationConfig,
@@ -48,23 +49,29 @@ class QdrantStore:
         self._client: Optional[AsyncQdrantClient] = None
         self._known_collections: set[str] = set()
 
+    @property
+    def _c(self) -> AsyncQdrantClient:
+        if self._client is None:
+            raise RuntimeError("QdrantStore not connected")
+        return self._client
+
     async def connect(self) -> None:
-        kwargs = {"url": self.settings.url}
-        if self.settings.api_key:
-            kwargs["api_key"] = self.settings.api_key
-        self._client = AsyncQdrantClient(**kwargs)
-        logger.info("Qdrant client connected", url=self.settings.url)
+        self._client = AsyncQdrantClient(
+            location=self.settings.url,
+            api_key=self.settings.api_key or None,
+        )
+        logger.info("Qdrant client connected [url=%s]", self.settings.url)
 
     async def close(self) -> None:
         if self._client:
-            await self._client.close()
+            await self._c.close()
 
     def _collection(self, user_id: str) -> str:
         return f"{self.settings.collection_prefix}memories_{user_id}"
 
     async def health_check(self) -> bool:
         try:
-            await self._client.get_collections()
+            await self._c.get_collections()
             return True
         except Exception:
             return False
@@ -75,14 +82,14 @@ class QdrantStore:
             return
 
         try:
-            await self._client.get_collection(name)
+            await self._c.get_collection(name)
             self._known_collections.add(name)
             return
         except Exception:
             pass  # Doesn't exist yet
 
-        logger.info("Creating Qdrant collection", collection=name)
-        await self._client.create_collection(
+        logger.info("Creating Qdrant collection [collection=%s]", name)
+        await self._c.create_collection(
             collection_name=name,
             vectors_config={
                 "dense": VectorParams(
@@ -124,14 +131,14 @@ class QdrantStore:
             ("importance",    PayloadSchemaType.FLOAT),
             ("pinned",        PayloadSchemaType.BOOL),
         ]:
-            await self._client.create_payload_index(
+            await self._c.create_payload_index(
                 collection_name=name,
                 field_name=field,
                 field_schema=schema,
             )
 
         self._known_collections.add(name)
-        logger.info("Qdrant collection created", collection=name)
+        logger.info("Qdrant collection created [collection=%s]", name)
 
     async def upsert_memory(
         self,
@@ -142,7 +149,7 @@ class QdrantStore:
         await self.ensure_collection(memory.user_id)
         name = self._collection(memory.user_id)
 
-        await self._client.upsert(
+        await self._c.upsert(
             collection_name=name,
             points=[
                 PointStruct(
@@ -172,7 +179,7 @@ class QdrantStore:
 
     async def delete_memory(self, user_id: str, qdrant_id: UUID) -> None:
         name = self._collection(user_id)
-        await self._client.delete(
+        await self._c.delete(
             collection_name=name,
             points_selector=[str(qdrant_id)],
         )
@@ -180,7 +187,7 @@ class QdrantStore:
     async def delete_collection(self, user_id: str) -> None:
         name = self._collection(user_id)
         try:
-            await self._client.delete_collection(name)
+            await self._c.delete_collection(name)
             self._known_collections.discard(name)
         except Exception:
             pass
@@ -229,15 +236,17 @@ class QdrantStore:
             )
 
         if valid_at:
+            from datetime import datetime as dt
             must_conditions.append(
-                FieldCondition(key="t_valid_start", range=Range(lte=valid_at))
+                FieldCondition(key="t_valid_start", range=DatetimeRange(lte=dt.fromisoformat(valid_at)))
             )
             # Either no end date, or end date is after valid_at
             # (Qdrant doesn't support OR easily, so we rely on is_valid for now)
 
-        qdrant_filter = Filter(must=must_conditions) if must_conditions else None
+        conditions: list[Condition] = must_conditions  # type: ignore[assignment]
+        qdrant_filter = Filter(must=conditions) if conditions else None
 
-        results = await self._client.query_points(
+        results = await self._c.query_points(
             collection_name=name,
             prefetch=[
                 Prefetch(
@@ -259,6 +268,7 @@ class QdrantStore:
         )
 
         return [
-            (r.payload["memory_id"], r.score, r.payload)
+            (r.payload["memory_id"], r.score, dict(r.payload))
             for r in results.points
+            if r.payload is not None
         ]

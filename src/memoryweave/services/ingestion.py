@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Literal, Optional
 from uuid import UUID, uuid4
 
 from memoryweave.config import IngestionSettings
@@ -97,11 +97,8 @@ class IngestionService:
         if worth_processing:
             await self.postgres.enqueue_job(job)
             logger.debug(
-                "Turn enqueued",
-                user_id=request.user_id,
-                session_id=request.session_id,
-                turn_index=request.turn_index,
-                entropy=score,
+                "Turn enqueued [user_id=%s session_id=%s turn_index=%s entropy=%.2f]",
+                request.user_id, request.session_id, request.turn_index, score,
             )
         else:
             # Mark job as done immediately — below entropy threshold
@@ -110,9 +107,8 @@ class IngestionService:
             await self.postgres.enqueue_job(job)
             await self.postgres.complete_job(job.id, 0)
             logger.debug(
-                "Turn skipped (low entropy)",
-                entropy=score,
-                threshold=self.settings.entropy_threshold,
+                "Turn skipped (low entropy) [entropy=%.2f threshold=%.2f]",
+                score, self.settings.entropy_threshold,
             )
 
         return job
@@ -133,7 +129,11 @@ class IngestionService:
             f"{user_id}:{session_id}:{turn_index}"
         ) as acquired:
             if not acquired:
-                logger.debug("Dedup lock not acquired, skipping", job_id=str(job.id))
+                logger.debug("Dedup lock not acquired, skipping [job_id=%s]", job.id)
+                return 0
+
+            if session_id is None or turn_index is None:
+                logger.warning("Job payload missing session_id or turn_index [job_id=%s]", job.id)
                 return 0
 
             already_done = await self.postgres.is_turn_processed(
@@ -162,7 +162,7 @@ class IngestionService:
                 max_tokens=1500,
             )
         except Exception as e:
-            logger.warning("Extraction failed, storing as episodic", error=str(e))
+            logger.warning("Extraction failed, storing as episodic [error=%s]", e)
             # Fall back: store raw turn as episodic memory
             await self._store_memory(
                 user_id=user_id,
@@ -196,7 +196,7 @@ class IngestionService:
                 if stored:
                     facts_stored += 1
             except Exception as e:
-                logger.warning("Fact processing failed", error=str(e), fact=str(fact)[:100])
+                logger.warning("Fact processing failed [error=%s fact=%s]", e, str(fact)[:100])
 
         # If nothing was extractable, store raw as episodic
         if not facts_stored and not extracted:
@@ -310,16 +310,15 @@ class IngestionService:
                 if self.settings.contradiction_strategy == "invalidate_old":
                     await self.postgres.invalidate_memory(old_id)
                     logger.info(
-                        "Memory invalidated (contradiction)",
-                        invalidated=str(old_id),
-                        reason=item.get("reason", ""),
+                        "Memory invalidated (contradiction) [invalidated=%s reason=%s]",
+                        old_id, item.get("reason", ""),
                     )
                 contradicted_ids.append(old_id)
 
             return contradicted_ids
 
         except Exception as e:
-            logger.warning("Contradiction check failed", error=str(e))
+            logger.warning("Contradiction check failed [error=%s]", e)
             return []
 
     async def _assign_tags(
@@ -356,31 +355,31 @@ class IngestionService:
                     continue
                 parent = ".".join(parts[:-1]) if len(parts) > 1 else None
                 if parent and parent not in nodes:
-                    logger.debug("Skipping new tag — parent not found", path=path)
+                    logger.debug("Skipping new tag — parent not found [path=%s]", path)
                     continue
                 await self.postgres.create_tag(path, new_tag.get("description", ""), parent)
                 self.tag_cache.invalidate()
-                logger.info("New tag created by pipeline", path=path)
+                logger.info("New tag created by pipeline [path=%s]", path)
 
             return tags, {t: confidence.get(t, 0.8) for t in tags}
 
         except Exception as e:
-            logger.warning("Tag assignment failed", error=str(e))
+            logger.warning("Tag assignment failed [error=%s]", e)
             return [], {}
 
     async def _store_memory(
         self,
         user_id: str,
         content: str,
-        memory_type: str,
+        memory_type: Literal["episodic", "semantic", "reflection"],
         importance: float,
         t_valid_start: datetime,
-        episodic_log_id: UUID = None,
-        session_id: str = None,
-        source_text: str = None,
-        tags: list[str] = None,
-        tag_confidence: dict = None,
-        contradicts: list[UUID] = None,
+        episodic_log_id: Optional[UUID] = None,
+        session_id: Optional[str] = None,
+        source_text: Optional[str] = None,
+        tags: Optional[list[str]] = None,
+        tag_confidence: Optional[dict] = None,
+        contradicts: Optional[list[UUID]] = None,
         contradiction_checked: bool = False,
     ) -> MemoryRecord:
         keywords = self.sparse_encoder.extract_keywords(content)
@@ -413,6 +412,6 @@ class IngestionService:
             memory.qdrant_synced = True
             await self.postgres.mark_qdrant_synced(memory.id)
         except Exception as e:
-            logger.warning("Qdrant upsert failed, will resync", error=str(e))
+            logger.warning("Qdrant upsert failed, will resync [error=%s]", e)
 
         return memory

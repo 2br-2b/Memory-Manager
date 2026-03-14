@@ -32,7 +32,7 @@ from memoryweave.models import (
     TagPatch,
     MergeTagRequest,
 )
-from memoryweave.processing.embedding import make_embedding_provider
+from memoryweave.processing.embedding import EmbeddingProvider, make_embedding_provider
 from memoryweave.processing.reranker import CrossEncoderReranker
 from memoryweave.processing.sparse import BM25SparseEncoder
 from memoryweave.services.ingestion import IngestionService
@@ -51,7 +51,7 @@ class AppState:
     settings: Settings
     postgres: PostgresStore
     qdrant: QdrantStore
-    embedder: make_embedding_provider
+    embedder: EmbeddingProvider
     sparse_encoder: BM25SparseEncoder
     reranker: CrossEncoderReranker
     tag_cache: TagCache

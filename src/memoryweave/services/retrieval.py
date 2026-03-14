@@ -64,24 +64,31 @@ class RetrievalService:
         sparse = self.sparse_encoder.encode(query)
 
         # ── Stage 2: Hybrid search (Qdrant server-side RRF) ─────
-        search_kwargs = dict(
+        filter_tags: list[str] | None = None
+        filter_memory_types: list[str] | None = None
+        filter_valid_at: str | None = None
+        filter_min_importance: float | None = None
+        if filters:
+            if filters.tags:
+                filter_tags = filters.tags
+            if filters.memory_types:
+                filter_memory_types = filters.memory_types
+            if filters.valid_at:
+                filter_valid_at = filters.valid_at.isoformat()
+            if filters.min_importance is not None:
+                filter_min_importance = filters.min_importance
+
+        raw_results = await self.qdrant.search(
             user_id=user_id,
             dense_vector=dense,
             sparse_vector=sparse,
             top_k=recall_n,
             include_invalid=include_invalid,
+            tags=filter_tags,
+            memory_types=filter_memory_types,
+            valid_at=filter_valid_at,
+            min_importance=filter_min_importance,
         )
-        if filters:
-            if filters.tags:
-                search_kwargs["tags"] = filters.tags
-            if filters.memory_types:
-                search_kwargs["memory_types"] = filters.memory_types
-            if filters.valid_at:
-                search_kwargs["valid_at"] = filters.valid_at.isoformat()
-            if filters.min_importance is not None:
-                search_kwargs["min_importance"] = filters.min_importance
-
-        raw_results = await self.qdrant.search(**search_kwargs)
         dense_sparse_count = len(raw_results)
 
         if not raw_results:

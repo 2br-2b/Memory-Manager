@@ -1,9 +1,22 @@
 {
     "words": [
+        "acompletion",
+        "embedder",
+        "groq",
+        "hnsw",
+        "Hnsw",
+        "litellm",
+        "memoryweave",
+        "mwpassword",
+        "nomic",
+        "ollama",
+        "openrouter",
         "ossp",
         "plpgsql",
         "qdrant",
+        "Reranker",
         "TIMESTAMPTZ",
-        "trgm"
+        "trgm",
+        "upserts"
     ]
 }
