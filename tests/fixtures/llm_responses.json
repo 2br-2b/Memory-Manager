@@ -1,0 +1,94 @@
+{
+  "extract": {
+    "I moved from New York to Boston last month": [
+      {
+        "statement": "The user moved from New York to Boston",
+        "type": "event",
+        "t_valid_start": null,
+        "importance": 7,
+        "contradicts_hint": "location or residence"
+      }
+    ],
+    "I really enjoy hiking on weekends": [
+      {
+        "statement": "The user enjoys hiking on weekends",
+        "type": "preference",
+        "t_valid_start": null,
+        "importance": 5,
+        "contradicts_hint": null
+      }
+    ],
+    "My favorite color is blue": [
+      {
+        "statement": "The user's favorite color is blue",
+        "type": "preference",
+        "t_valid_start": null,
+        "importance": 3,
+        "contradicts_hint": "favorite color"
+      }
+    ],
+    "I live in New York": [
+      {
+        "statement": "The user lives in New York",
+        "type": "fact",
+        "t_valid_start": null,
+        "importance": 6,
+        "contradicts_hint": "location or residence"
+      }
+    ],
+    "I now live in Boston": [
+      {
+        "statement": "The user now lives in Boston",
+        "type": "fact",
+        "t_valid_start": null,
+        "importance": 6,
+        "contradicts_hint": "location or residence"
+      }
+    ]
+  },
+  "tag": {
+    "default": {
+      "tags": ["knowledge.fact"],
+      "new_tags": [],
+      "confidence": {"knowledge.fact": 0.7}
+    },
+    "The user moved from New York to Boston": {
+      "tags": ["context.location.current", "context.location.history", "event.past"],
+      "new_tags": [],
+      "confidence": {
+        "context.location.current": 0.9,
+        "context.location.history": 0.85,
+        "event.past": 0.8
+      }
+    },
+    "The user enjoys hiking on weekends": {
+      "tags": ["person.preferences"],
+      "new_tags": [
+        {"path": "person.preferences.outdoor-activities",
+         "description": "Outdoor hobbies and sports"}
+      ],
+      "confidence": {"person.preferences": 0.9}
+    },
+    "The user's favorite color is blue": {
+      "tags": ["person.preferences"],
+      "new_tags": [],
+      "confidence": {"person.preferences": 0.75}
+    },
+    "The user lives in New York": {
+      "tags": ["context.location.current"],
+      "new_tags": [],
+      "confidence": {"context.location.current": 0.95}
+    },
+    "The user now lives in Boston": {
+      "tags": ["context.location.current"],
+      "new_tags": [],
+      "confidence": {"context.location.current": 0.95}
+    }
+  },
+  "contradict": {
+    "default": {"contradictions": []},
+    "The user now lives in Boston": {
+      "contradictions": []
+    }
+  }
+}

@@ -1,0 +1,157 @@
+"""
+MemoryWeave configuration.
+
+All settings can be overridden via environment variables using the prefix
+MEMORYWEAVE_ and double-underscores for nesting.
+
+Examples:
+    MEMORYWEAVE_STORAGE__POSTGRES__DSN=postgresql://...
+    MEMORYWEAVE_PIPELINE_LLM__MODEL=ollama/llama3.1:8b
+    MEMORYWEAVE_EMBEDDING__MODEL=nomic-embed-text
+"""
+from __future__ import annotations
+
+from typing import Literal, Optional
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class PostgresSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_STORAGE__POSTGRES__")
+    dsn: str = "postgresql://mw:mwpassword@localhost:5432/memoryweave"
+    pool_size: int = 10
+
+
+class QdrantSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_STORAGE__QDRANT__")
+    url: str = "http://localhost:6333"
+    api_key: Optional[str] = None
+    collection_prefix: str = "mw_"
+
+
+class StorageSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_STORAGE__")
+    postgres: PostgresSettings = Field(default_factory=PostgresSettings)
+    qdrant: QdrantSettings = Field(default_factory=QdrantSettings)
+
+
+class PipelineLLMSettings(BaseSettings):
+    """
+    LLM used internally by MemoryWeave's pipeline for extraction, tagging,
+    contradiction detection, and consolidation. NOT the host LLM.
+
+    Uses LiteLLM — set model in LiteLLM format:
+        ollama/llama3.1:8b
+        openai/gpt-4o-mini
+        anthropic/claude-haiku-4-5
+        groq/llama-3.1-8b-instant
+        openrouter/meta-llama/llama-3.1-8b-instruct
+
+    See: https://docs.litellm.ai/docs/providers
+    """
+    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_PIPELINE_LLM__")
+
+    model: str = "ollama/llama3.1:8b"
+    api_base: Optional[str] = "http://localhost:11434"  # For Ollama; None for cloud providers
+    api_key: Optional[str] = None                        # Not needed for Ollama
+    timeout_seconds: int = 60
+    max_retries: int = 3
+    temperature: float = 0.1   # Low temp for structured extraction tasks
+
+
+class EmbeddingSettings(BaseSettings):
+    """
+    Embedding model for dense vectors. Separate from the pipeline LLM.
+    Uses the OpenAI-compatible /v1/embeddings endpoint.
+    For Ollama: set base_url to http://ollama:11434/v1
+    """
+    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_EMBEDDING__")
+
+    provider: Literal["openai_compat", "sentence_transformers"] = "openai_compat"
+    base_url: str = "http://localhost:11434/v1"
+    api_key: str = "none"
+    model: str = "nomic-embed-text"
+    dimension: int = 768
+    batch_size: int = 32
+
+
+class RerankerSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_RERANKER__")
+
+    enabled: bool = True
+    model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    device: str = "cpu"
+
+
+class IngestionSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_INGESTION__")
+
+    entropy_threshold: float = 0.35
+    max_facts_per_turn: int = 10
+    contradiction_strategy: Literal["invalidate_old", "flag_conflict", "keep_both"] = "invalidate_old"
+    async_workers: int = 4
+    queue_poll_interval_ms: int = 500
+
+
+class RetrievalSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_RETRIEVAL__")
+
+    default_top_k: int = 10
+    recall_candidates: int = 20
+    temporal_decay_factor: float = 0.999   # per-hour, half-life ~29 days
+    rerank_by_default: bool = True
+    mmr_enabled: bool = True               # MMR diversity reranking
+    mmr_lambda: float = 0.7               # 1.0 = pure relevance, 0.0 = pure diversity
+
+
+class TagSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_TAGS__")
+
+    max_depth: int = 5
+    cache_ttl_seconds: int = 60
+    split_threshold: int = 150
+    merge_similarity_threshold: float = 0.92
+    consolidation_cron: str = "0 3 * * *"
+    reflection_importance_threshold: float = 150.0
+
+
+class AuthSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_AUTH__")
+
+    mode: Literal["api_key", "none"] = "none"
+    api_keys: list[str] = Field(default_factory=list)
+
+
+class LoggingSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_LOGGING__")
+
+    level: str = "INFO"
+    format: Literal["json", "text"] = "text"
+    trace_llm_calls: bool = False
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="MEMORYWEAVE_",
+        env_nested_delimiter="__",
+    )
+
+    storage: StorageSettings = Field(default_factory=StorageSettings)
+    pipeline_llm: PipelineLLMSettings = Field(default_factory=PipelineLLMSettings)
+    embedding: EmbeddingSettings = Field(default_factory=EmbeddingSettings)
+    reranker: RerankerSettings = Field(default_factory=RerankerSettings)
+    ingestion: IngestionSettings = Field(default_factory=IngestionSettings)
+    retrieval: RetrievalSettings = Field(default_factory=RetrievalSettings)
+    tags: TagSettings = Field(default_factory=TagSettings)
+    auth: AuthSettings = Field(default_factory=AuthSettings)
+    logging: LoggingSettings = Field(default_factory=LoggingSettings)
+
+
+_settings: Optional[Settings] = None
+
+
+def get_settings() -> Settings:
+    global _settings
+    if _settings is None:
+        _settings = Settings()
+    return _settings

@@ -1,0 +1,694 @@
+"""
+PostgreSQL storage layer.
+
+Handles: memory records, episodic log, tag nodes, tag closure table,
+ingestion job queue (SKIP LOCKED), advisory locks, IDF table.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from contextlib import asynccontextmanager
+from datetime import datetime
+from typing import Any, AsyncIterator, Callable, Optional
+from uuid import UUID
+
+import asyncpg
+import mmh3
+
+from memoryweave.config import PostgresSettings
+from memoryweave.models import (
+    EpisodicEntry,
+    IngestionJob,
+    MemoryPatch,
+    MemoryRecord,
+    TagNode,
+    TagTree,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class PostgresStore:
+    def __init__(self, settings: PostgresSettings):
+        self.settings = settings
+        self._pool: Optional[asyncpg.Pool] = None
+
+    async def connect(self) -> None:
+        self._pool = await asyncpg.create_pool(
+            dsn=self.settings.dsn,
+            min_size=2,
+            max_size=self.settings.pool_size,
+            command_timeout=30,
+        )
+        logger.info("Postgres pool connected")
+
+    async def close(self) -> None:
+        if self._pool:
+            await self._pool.close()
+
+    @asynccontextmanager
+    async def acquire(self) -> AsyncIterator[asyncpg.Connection]:
+        async with self._pool.acquire() as conn:
+            yield conn
+
+    async def execute(self, sql: str, *args) -> str:
+        async with self.acquire() as conn:
+            return await conn.execute(sql, *args)
+
+    # ─────────────────────────────────────────────────────────────
+    # Episodic log
+    # ─────────────────────────────────────────────────────────────
+
+    async def log_episodic_turn(self, entry: EpisodicEntry) -> None:
+        async with self.acquire() as conn:
+            await conn.execute(
+                """
+                INSERT INTO episodic_log
+                    (id, user_id, session_id, turn_index, role, content,
+                     timestamp, entropy_score, importance_flag, processed)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                ON CONFLICT (user_id, session_id, turn_index) DO NOTHING
+                """,
+                entry.id, entry.user_id, entry.session_id, entry.turn_index,
+                entry.role, entry.content, entry.timestamp,
+                entry.entropy_score, entry.importance_flag, entry.processed,
+            )
+
+    async def is_turn_processed(self, user_id: str, session_id: str, turn_index: int) -> bool:
+        async with self.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT processed FROM episodic_log "
+                "WHERE user_id=$1 AND session_id=$2 AND turn_index=$3",
+                user_id, session_id, turn_index,
+            )
+            return row["processed"] if row else False
+
+    async def mark_turn_processed(self, user_id: str, session_id: str, turn_index: int) -> None:
+        async with self.acquire() as conn:
+            await conn.execute(
+                "UPDATE episodic_log SET processed=TRUE "
+                "WHERE user_id=$1 AND session_id=$2 AND turn_index=$3",
+                user_id, session_id, turn_index,
+            )
+
+    # ─────────────────────────────────────────────────────────────
+    # Memory records
+    # ─────────────────────────────────────────────────────────────
+
+    async def upsert_memory(self, memory: MemoryRecord) -> None:
+        async with self.acquire() as conn:
+            await conn.execute(
+                """
+                INSERT INTO memory_records (
+                    id, user_id, session_id, episodic_log_id,
+                    memory_type, content, summary, keywords,
+                    tags, tag_confidence,
+                    t_valid_start, t_valid_end, t_system_created, t_system_invalidated,
+                    importance, pinned, access_count, last_accessed,
+                    source_text, source_memory_ids, superseded_by,
+                    contradicts, contradiction_checked, contradiction_strategy,
+                    qdrant_id, qdrant_synced
+                ) VALUES (
+                    $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,
+                    $15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26
+                )
+                ON CONFLICT (id) DO UPDATE SET
+                    content = EXCLUDED.content,
+                    summary = EXCLUDED.summary,
+                    keywords = EXCLUDED.keywords,
+                    tags = EXCLUDED.tags,
+                    tag_confidence = EXCLUDED.tag_confidence,
+                    t_valid_end = EXCLUDED.t_valid_end,
+                    t_system_invalidated = EXCLUDED.t_system_invalidated,
+                    importance = EXCLUDED.importance,
+                    pinned = EXCLUDED.pinned,
+                    superseded_by = EXCLUDED.superseded_by,
+                    contradicts = EXCLUDED.contradicts,
+                    contradiction_checked = EXCLUDED.contradiction_checked,
+                    qdrant_synced = EXCLUDED.qdrant_synced,
+                    updated_at = NOW()
+                """,
+                memory.id, memory.user_id, memory.session_id, memory.episodic_log_id,
+                memory.memory_type, memory.content, memory.summary,
+                memory.keywords,
+                memory.tags, json.dumps(memory.tag_confidence),
+                memory.t_valid_start, memory.t_valid_end,
+                memory.t_system_created, memory.t_system_invalidated,
+                memory.importance, memory.pinned, memory.access_count,
+                memory.last_accessed,
+                memory.source_text,
+                [str(x) for x in memory.source_memory_ids],
+                str(memory.superseded_by) if memory.superseded_by else None,
+                [str(x) for x in memory.contradicts],
+                memory.contradiction_checked, memory.contradiction_strategy,
+                memory.qdrant_id, memory.qdrant_synced,
+            )
+
+    async def get_memory(self, memory_id: UUID) -> Optional[MemoryRecord]:
+        async with self.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT * FROM memory_records WHERE id=$1", memory_id
+            )
+            return _row_to_memory(row) if row else None
+
+    async def get_memory_history(self, memory_id: UUID) -> list[MemoryRecord]:
+        """Follow the superseded_by chain to return full temporal history."""
+        memories = []
+        current_id = memory_id
+        seen = set()
+        async with self.acquire() as conn:
+            while current_id and current_id not in seen:
+                seen.add(current_id)
+                row = await conn.fetchrow(
+                    "SELECT * FROM memory_records WHERE id=$1", current_id
+                )
+                if not row:
+                    break
+                memories.append(_row_to_memory(row))
+                # Walk backwards via contradicts
+                superseded_rows = await conn.fetch(
+                    "SELECT id FROM memory_records WHERE superseded_by=$1", current_id
+                )
+                current_id = superseded_rows[0]["id"] if superseded_rows else None
+        return memories
+
+    async def list_memories(
+        self,
+        user_id: str,
+        status: str = "valid",
+        memory_types: Optional[list[str]] = None,
+        tags: Optional[list[str]] = None,
+        q: Optional[str] = None,
+        sort: str = "recent",
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[MemoryRecord], int]:
+        conditions = ["user_id=$1"]
+        params: list[Any] = [user_id]
+        p = 2
+
+        if status == "valid":
+            conditions.append("is_valid=TRUE")
+        elif status == "invalid":
+            conditions.append("is_valid=FALSE")
+
+        if memory_types:
+            conditions.append(f"memory_type = ANY(${p})")
+            params.append(memory_types)
+            p += 1
+
+        if tags:
+            # Match memories that have ANY of the given tags (or descendants)
+            conditions.append(f"tags && ${p}")
+            params.append(tags)
+            p += 1
+
+        if q:
+            conditions.append(f"content ILIKE ${p}")
+            params.append(f"%{q}%")
+            p += 1
+
+        where = " AND ".join(conditions)
+        order = {
+            "recent": "last_accessed DESC",
+            "importance": "importance DESC",
+            "created": "created_at DESC",
+        }.get(sort, "last_accessed DESC")
+
+        offset = (page - 1) * page_size
+
+        async with self.acquire() as conn:
+            total = await conn.fetchval(
+                f"SELECT COUNT(*) FROM memory_records WHERE {where}", *params
+            )
+            rows = await conn.fetch(
+                f"SELECT * FROM memory_records WHERE {where} "
+                f"ORDER BY pinned DESC, {order} "
+                f"LIMIT ${p} OFFSET ${p+1}",
+                *params, page_size, offset,
+            )
+        return [_row_to_memory(r) for r in rows], total
+
+    async def patch_memory(self, memory_id: UUID, patch: MemoryPatch) -> Optional[MemoryRecord]:
+        sets = []
+        params: list[Any] = []
+        p = 1
+
+        if patch.content is not None:
+            sets.append(f"content=${p}"); params.append(patch.content); p += 1
+        if patch.tags is not None:
+            sets.append(f"tags=${p}"); params.append(patch.tags); p += 1
+            sets.append(f"qdrant_synced=FALSE")  # Needs re-embedding
+        if patch.importance is not None:
+            sets.append(f"importance=${p}"); params.append(patch.importance); p += 1
+        if patch.pinned is not None:
+            sets.append(f"pinned=${p}"); params.append(patch.pinned); p += 1
+        if patch.summary is not None:
+            sets.append(f"summary=${p}"); params.append(patch.summary); p += 1
+
+        if not sets:
+            return await self.get_memory(memory_id)
+
+        sets.append("updated_at=NOW()")
+        if patch.content is not None:
+            sets.append("qdrant_synced=FALSE")  # Re-embed needed
+
+        params.append(memory_id)
+        async with self.acquire() as conn:
+            row = await conn.fetchrow(
+                f"UPDATE memory_records SET {', '.join(sets)} "
+                f"WHERE id=${p} RETURNING *",
+                *params,
+            )
+        return _row_to_memory(row) if row else None
+
+    async def invalidate_memory(self, memory_id: UUID) -> bool:
+        async with self.acquire() as conn:
+            result = await conn.execute(
+                "UPDATE memory_records SET t_valid_end=NOW(), updated_at=NOW() "
+                "WHERE id=$1 AND is_valid=TRUE",
+                memory_id,
+            )
+        return result == "UPDATE 1"
+
+    async def increment_access(self, memory_id: UUID) -> None:
+        async with self.acquire() as conn:
+            await conn.execute(
+                "UPDATE memory_records SET access_count=access_count+1, "
+                "last_accessed=NOW() WHERE id=$1",
+                memory_id,
+            )
+
+    async def get_unsynced_memories(self, limit: int = 100) -> list[MemoryRecord]:
+        async with self.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT * FROM memory_records WHERE qdrant_synced=FALSE "
+                "ORDER BY created_at ASC LIMIT $1",
+                limit,
+            )
+        return [_row_to_memory(r) for r in rows]
+
+    async def mark_qdrant_synced(self, memory_id: UUID) -> None:
+        async with self.acquire() as conn:
+            await conn.execute(
+                "UPDATE memory_records SET qdrant_synced=TRUE WHERE id=$1", memory_id
+            )
+
+    async def get_distinct_user_ids(self) -> list[str]:
+        async with self.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT DISTINCT user_id FROM memory_records"
+            )
+        return [r["user_id"] for r in rows]
+
+    async def get_user_stats(self, user_id: str) -> dict:
+        async with self.acquire() as conn:
+            total = await conn.fetchval(
+                "SELECT COUNT(*) FROM memory_records WHERE user_id=$1", user_id
+            )
+            valid = await conn.fetchval(
+                "SELECT COUNT(*) FROM memory_records WHERE user_id=$1 AND is_valid=TRUE", user_id
+            )
+            pinned = await conn.fetchval(
+                "SELECT COUNT(*) FROM memory_records WHERE user_id=$1 AND pinned=TRUE", user_id
+            )
+            by_type = await conn.fetch(
+                "SELECT memory_type, COUNT(*) as cnt FROM memory_records "
+                "WHERE user_id=$1 GROUP BY memory_type",
+                user_id,
+            )
+            top_tags = await conn.fetch(
+                """
+                SELECT unnest(tags) as tag, COUNT(*) as cnt
+                FROM memory_records WHERE user_id=$1 AND is_valid=TRUE
+                GROUP BY tag ORDER BY cnt DESC LIMIT 10
+                """,
+                user_id,
+            )
+            unsynced = await conn.fetchval(
+                "SELECT COUNT(*) FROM memory_records WHERE user_id=$1 AND qdrant_synced=FALSE",
+                user_id,
+            )
+            oldest = await conn.fetchval(
+                "SELECT MIN(created_at) FROM memory_records WHERE user_id=$1", user_id
+            )
+            newest = await conn.fetchval(
+                "SELECT MAX(created_at) FROM memory_records WHERE user_id=$1", user_id
+            )
+        return {
+            "total_memories": total,
+            "valid_memories": valid,
+            "invalid_memories": total - valid,
+            "pinned_memories": pinned,
+            "by_type": {r["memory_type"]: r["cnt"] for r in by_type},
+            "top_tags": [{"path": r["tag"], "count": r["cnt"]} for r in top_tags],
+            "qdrant_unsynced": unsynced,
+            "queue_depth": await self.job_queue_depth(),
+            "oldest_memory": oldest,
+            "newest_memory": newest,
+        }
+
+    async def delete_user_data(self, user_id: str) -> dict:
+        async with self.acquire() as conn:
+            memories = await conn.fetchval(
+                "SELECT COUNT(*) FROM (DELETE FROM memory_records WHERE user_id=$1 RETURNING id) d",
+                user_id,
+            )
+            episodes = await conn.fetchval(
+                "SELECT COUNT(*) FROM (DELETE FROM episodic_log WHERE user_id=$1 RETURNING id) d",
+                user_id,
+            )
+            jobs = await conn.fetchval(
+                "SELECT COUNT(*) FROM (DELETE FROM ingestion_jobs WHERE user_id=$1 RETURNING id) d",
+                user_id,
+            )
+        return {"memories": memories, "episodic_entries": episodes, "jobs": jobs}
+
+    # ─────────────────────────────────────────────────────────────
+    # Tag tree
+    # ─────────────────────────────────────────────────────────────
+
+    async def load_full_tag_tree(self) -> TagTree:
+        async with self.acquire() as conn:
+            rows = await conn.fetch("SELECT * FROM tag_nodes ORDER BY depth ASC, path ASC")
+        nodes = {r["path"]: dict(r) for r in rows}
+        roots = [p for p, n in nodes.items() if not n.get("parent_path")]
+        return TagTree(nodes=nodes, roots=roots)
+
+    async def get_tag_node(self, path: str) -> Optional[dict]:
+        async with self.acquire() as conn:
+            row = await conn.fetchrow("SELECT * FROM tag_nodes WHERE path=$1", path)
+        return dict(row) if row else None
+
+    async def create_tag(self, path: str, description: str = "", parent_path: Optional[str] = None) -> dict:
+        label = path.split(".")[-1]
+        depth = path.count(".")
+        async with self.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                INSERT INTO tag_nodes (path, label, parent_path, description, depth)
+                VALUES ($1,$2,$3,$4,$5)
+                ON CONFLICT (path) DO UPDATE SET description=EXCLUDED.description
+                RETURNING *
+                """,
+                path, label, parent_path or (path.rsplit(".", 1)[0] if "." in path else None),
+                description, depth,
+            )
+        return dict(row)
+
+    async def update_tag(self, path: str, description: Optional[str] = None) -> Optional[dict]:
+        if description is None:
+            return await self.get_tag_node(path)
+        async with self.acquire() as conn:
+            row = await conn.fetchrow(
+                "UPDATE tag_nodes SET description=$1, updated_at=NOW() "
+                "WHERE path=$2 RETURNING *",
+                description, path,
+            )
+        return dict(row) if row else None
+
+    async def merge_tag(self, source_path: str, target_path: str) -> int:
+        """Deprecate source_path, reassign all its memories to target_path."""
+        async with self.acquire() as conn:
+            # Reassign memories
+            result = await conn.execute(
+                """
+                UPDATE memory_records
+                SET tags = array_replace(tags, $1, $2), updated_at=NOW(), qdrant_synced=FALSE
+                WHERE $1 = ANY(tags)
+                """,
+                source_path, target_path,
+            )
+            count = int(result.split()[-1])
+            # Deprecate the source tag
+            await conn.execute(
+                "UPDATE tag_nodes SET is_deprecated=TRUE, deprecated_replaced_by=$1, "
+                "updated_at=NOW() WHERE path=$2",
+                target_path, source_path,
+            )
+            # Update memory counts
+            await self._update_tag_memory_counts(conn)
+        return count
+
+    async def _update_tag_memory_counts(self, conn: asyncpg.Connection) -> None:
+        await conn.execute(
+            """
+            UPDATE tag_nodes tn
+            SET memory_count = (
+                SELECT COUNT(DISTINCT m.id)
+                FROM memory_records m
+                WHERE tn.path = ANY(m.tags) AND m.is_valid = TRUE
+            )
+            """
+        )
+
+    async def seed_initial_tags(self) -> None:
+        """Insert the seed tag vocabulary if the table is empty."""
+        async with self.acquire() as conn:
+            count = await conn.fetchval("SELECT COUNT(*) FROM tag_nodes")
+            if count > 0:
+                return
+
+        seed = [
+            ("person", None, "Information about the person"),
+            ("person.identity", "person", "Name, age, location, occupation"),
+            ("person.preferences", "person", "Likes, dislikes, tastes"),
+            ("person.preferences.food", "person.preferences", "Food and dining preferences"),
+            ("person.preferences.entertainment", "person.preferences", "Entertainment and media"),
+            ("person.preferences.work-style", "person.preferences", "Work habits and preferences"),
+            ("person.relationships", "person", "Family, friends, colleagues"),
+            ("person.health", "person", "Health conditions and habits"),
+            ("person.beliefs", "person", "Values, opinions, worldview"),
+            ("context", None, "Contextual information"),
+            ("context.location", "context", "Geographic information"),
+            ("context.location.current", "context.location", "Current location"),
+            ("context.location.history", "context.location", "Past locations"),
+            ("context.time", "context", "Temporal context and schedules"),
+            ("project", None, "Projects and work"),
+            ("project.status", "project", "Project states and progress"),
+            ("project.goals", "project", "Objectives and milestones"),
+            ("project.technical", "project", "Technical decisions and architecture"),
+            ("knowledge", None, "Facts and information"),
+            ("knowledge.fact", "knowledge", "Factual statements"),
+            ("knowledge.opinion", "knowledge", "Opinions and assessments"),
+            ("event", None, "Things that happen"),
+            ("event.past", "event", "Past events"),
+            ("event.planned", "event", "Upcoming events and plans"),
+        ]
+        for path, parent, desc in seed:
+            await self.create_tag(path, desc, parent)
+        logger.info("Seeded initial tag vocabulary", count=len(seed))
+
+    # ─────────────────────────────────────────────────────────────
+    # Job queue (SKIP LOCKED)
+    # ─────────────────────────────────────────────────────────────
+
+    async def enqueue_job(self, job: IngestionJob) -> None:
+        async with self.acquire() as conn:
+            await conn.execute(
+                """
+                INSERT INTO ingestion_jobs
+                    (id, user_id, session_id, priority, status, payload,
+                     turns_submitted, retry_count)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+                """,
+                job.id, job.user_id, job.session_id, job.priority,
+                job.status, json.dumps(job.payload), job.turns_submitted,
+                job.retry_count,
+            )
+
+    async def claim_next_job(self) -> Optional[IngestionJob]:
+        async with self.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE ingestion_jobs
+                SET status='processing', started_at=NOW()
+                WHERE id = (
+                    SELECT id FROM ingestion_jobs
+                    WHERE status='queued'
+                      AND (next_retry_at IS NULL OR next_retry_at <= NOW())
+                    ORDER BY priority ASC, created_at ASC
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED
+                )
+                RETURNING *
+                """
+            )
+        return _row_to_job(row) if row else None
+
+    async def complete_job(self, job_id: UUID, facts_extracted: int) -> None:
+        async with self.acquire() as conn:
+            await conn.execute(
+                "UPDATE ingestion_jobs SET status='done', completed_at=NOW(), "
+                "facts_extracted=$1 WHERE id=$2",
+                facts_extracted, job_id,
+            )
+
+    async def fail_job(self, job_id: UUID, error: str, requeue_delay_seconds: Optional[int] = None) -> None:
+        async with self.acquire() as conn:
+            if requeue_delay_seconds is not None:
+                await conn.execute(
+                    "UPDATE ingestion_jobs SET status='queued', "
+                    "retry_count=retry_count+1, error_message=$1, "
+                    "next_retry_at=NOW() + ($2 * INTERVAL '1 second') "
+                    "WHERE id=$3",
+                    error, requeue_delay_seconds, job_id,
+                )
+            else:
+                await conn.execute(
+                    "UPDATE ingestion_jobs SET status='failed', completed_at=NOW(), "
+                    "error_message=$1 WHERE id=$2",
+                    error, job_id,
+                )
+
+    async def get_job(self, job_id: UUID) -> Optional[IngestionJob]:
+        async with self.acquire() as conn:
+            row = await conn.fetchrow("SELECT * FROM ingestion_jobs WHERE id=$1", job_id)
+        return _row_to_job(row) if row else None
+
+    async def job_queue_depth(self) -> int:
+        async with self.acquire() as conn:
+            return await conn.fetchval(
+                "SELECT COUNT(*) FROM ingestion_jobs WHERE status='queued'"
+            ) or 0
+
+    # ─────────────────────────────────────────────────────────────
+    # Advisory locks (dedup)
+    # ─────────────────────────────────────────────────────────────
+
+    @asynccontextmanager
+    async def advisory_lock(self, key: str) -> AsyncIterator[bool]:
+        """
+        Attempt to acquire a Postgres advisory lock for the duration of the block.
+        Yields True if acquired, False if already held by another worker.
+        Lock is automatically released when the context exits.
+        """
+        lock_key = mmh3.hash64(key)[0]
+        async with self.acquire() as conn:
+            acquired = await conn.fetchval(
+                "SELECT pg_try_advisory_lock($1)", lock_key
+            )
+            try:
+                yield bool(acquired)
+            finally:
+                if acquired:
+                    await conn.execute("SELECT pg_advisory_unlock($1)", lock_key)
+
+    # ─────────────────────────────────────────────────────────────
+    # LISTEN / NOTIFY (tag cache invalidation)
+    # ─────────────────────────────────────────────────────────────
+
+    async def listen_for_notifications(
+        self,
+        channel: str,
+        callback: Callable,
+    ) -> None:
+        """
+        Background coroutine: listen on a Postgres NOTIFY channel.
+        Calls callback() whenever a notification arrives.
+        Reconnects automatically on failure.
+        """
+        while True:
+            try:
+                conn = await asyncpg.connect(dsn=self.settings.dsn)
+                await conn.add_listener(channel, lambda *_: asyncio.create_task(callback()))
+                logger.debug("Listening for Postgres notifications", channel=channel)
+                # Keep the connection alive
+                while True:
+                    await asyncio.sleep(30)
+                    await conn.execute("SELECT 1")  # keepalive
+            except asyncio.CancelledError:
+                return
+            except Exception as e:
+                logger.warning("Notification listener error, reconnecting", error=str(e))
+                await asyncio.sleep(5)
+
+    # ─────────────────────────────────────────────────────────────
+    # BM25 IDF table
+    # ─────────────────────────────────────────────────────────────
+
+    async def load_idf_table(self) -> dict[int, float]:
+        async with self.acquire() as conn:
+            rows = await conn.fetch("SELECT token_hash, idf_score FROM bm25_idf")
+        return {r["token_hash"]: r["idf_score"] for r in rows}
+
+    async def update_idf_table(self, idf_data: list[tuple[int, str, int, float]]) -> None:
+        """Bulk upsert: list of (token_hash, token, doc_frequency, idf_score)."""
+        async with self.acquire() as conn:
+            await conn.executemany(
+                """
+                INSERT INTO bm25_idf (token_hash, token, doc_frequency, idf_score, updated_at)
+                VALUES ($1,$2,$3,$4,NOW())
+                ON CONFLICT (token_hash) DO UPDATE SET
+                    doc_frequency=EXCLUDED.doc_frequency,
+                    idf_score=EXCLUDED.idf_score,
+                    updated_at=NOW()
+                """,
+                idf_data,
+            )
+
+    # ─────────────────────────────────────────────────────────────
+    # Consolidation runs
+    # ─────────────────────────────────────────────────────────────
+
+    async def start_consolidation_run(self, triggered_by: str = "manual") -> UUID:
+        from uuid import uuid4
+        run_id = uuid4()
+        async with self.acquire() as conn:
+            await conn.execute(
+                "INSERT INTO consolidation_runs (id, triggered_by, status) VALUES ($1,$2,'running')",
+                run_id, triggered_by,
+            )
+        return run_id
+
+    async def finish_consolidation_run(self, run_id: UUID, result: dict) -> None:
+        async with self.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE consolidation_runs SET
+                    status='done', completed_at=NOW(),
+                    tags_merged=$1, tags_split=$2, tags_deprecated=$3,
+                    reflections_created=$4
+                WHERE id=$5
+                """,
+                result.get("tags_merged", 0), result.get("tags_split", 0),
+                result.get("tags_deprecated", 0), result.get("reflections_created", 0),
+                run_id,
+            )
+
+    async def fail_consolidation_run(self, run_id: UUID, error: str) -> None:
+        async with self.acquire() as conn:
+            await conn.execute(
+                "UPDATE consolidation_runs SET status='failed', completed_at=NOW(), "
+                "error_message=$1 WHERE id=$2",
+                error, run_id,
+            )
+
+    async def get_last_consolidation_run(self) -> Optional[dict]:
+        async with self.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT * FROM consolidation_runs ORDER BY started_at DESC LIMIT 1"
+            )
+        return dict(row) if row else None
+
+
+# ─────────────────────────────────────────────────────────────
+# Row → model helpers
+# ─────────────────────────────────────────────────────────────
+
+def _row_to_memory(row: asyncpg.Record) -> MemoryRecord:
+    d = dict(row)
+    d["tag_confidence"] = json.loads(d["tag_confidence"]) if d.get("tag_confidence") else {}
+    d["source_memory_ids"] = [UUID(x) for x in (d.get("source_memory_ids") or [])]
+    d["contradicts"] = [UUID(x) for x in (d.get("contradicts") or [])]
+    if d.get("superseded_by"):
+        d["superseded_by"] = UUID(d["superseded_by"])
+    return MemoryRecord(**d)
+
+
+def _row_to_job(row: asyncpg.Record) -> IngestionJob:
+    d = dict(row)
+    d["payload"] = json.loads(d["payload"]) if d.get("payload") else {}
+    return IngestionJob(**d)

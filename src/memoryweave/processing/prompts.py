@@ -1,0 +1,184 @@
+"""
+All LLM prompt templates used by the MemoryWeave pipeline.
+
+Keeping prompts in one module makes them easy to audit, version, and tune.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+
+
+# ─────────────────────────────────────────────────────────────
+# Extraction
+# ─────────────────────────────────────────────────────────────
+
+EXTRACTION_SYSTEM = """You are a memory extraction assistant. Extract discrete, self-contained facts from conversation turns.
+
+Each extracted fact must:
+- Be a single statement that is true independently of context
+- Resolve all pronouns to their full referents (not "he" but the person's name)
+- Anchor relative time expressions to absolute dates where possible (today = {today})
+- Be classifiable as one of: preference, fact, event, relationship, belief
+
+Return a JSON array of objects. Return [] if no persistent facts are worth storing.
+Do not include conversational filler, greetings, or temporary states.
+
+Required format:
+[
+  {{
+    "statement": "...",
+    "type": "preference|fact|event|relationship|belief",
+    "t_valid_start": "ISO-8601 date or null",
+    "importance": 1-10,
+    "contradicts_hint": "short phrase describing what this might contradict, or null"
+  }}
+]"""
+
+EXTRACTION_USER = """Extract facts from this conversation turn:
+
+Role: {role}
+Content: {content}"""
+
+
+def extraction_system(today: datetime) -> str:
+    return EXTRACTION_SYSTEM.format(today=today.strftime("%Y-%m-%d"))
+
+
+# ─────────────────────────────────────────────────────────────
+# Contradiction detection
+# ─────────────────────────────────────────────────────────────
+
+CONTRADICTION_SYSTEM = """You are checking for contradictions in a memory store.
+A contradiction is when a new fact directly conflicts with or supersedes an existing fact.
+Changes over time are contradictions (e.g. moved to a new city, changed jobs).
+Different aspects of the same topic are NOT contradictions (e.g. likes pizza AND likes sushi).
+
+Return JSON only."""
+
+CONTRADICTION_USER = """New fact: "{new_statement}"
+
+Potentially related existing memories:
+{existing_memories}
+
+Does the new fact contradict or supersede any existing memory?
+Return: {{"contradictions": [{{"memory_id": "...", "reason": "..."}}]}}
+If no contradictions: {{"contradictions": []}}"""
+
+
+def contradiction_user(new_statement: str, existing: list[dict]) -> str:
+    lines = []
+    for i, m in enumerate(existing, 1):
+        valid_range = m["t_valid_start"]
+        if m.get("t_valid_end"):
+            valid_range += f" to {m['t_valid_end']}"
+        else:
+            valid_range += " to present"
+        lines.append(f'{i}. [id: {m["id"]}] "{m["content"]}" (valid: {valid_range})')
+    return CONTRADICTION_USER.format(
+        new_statement=new_statement,
+        existing_memories="\n".join(lines),
+    )
+
+
+# ─────────────────────────────────────────────────────────────
+# Tag assignment
+# ─────────────────────────────────────────────────────────────
+
+TAG_SYSTEM = """You are tagging a memory for retrieval. The tag hierarchy uses dot notation.
+parent.child.grandchild — deeper = more specific.
+
+Rules:
+1. Prefer existing tags. Use the most specific applicable tag.
+2. You MAY create new leaf tags under existing parents when nothing fits.
+   New tags must: be lowercase-hyphenated, follow existing naming conventions.
+   You may NOT create new root-level categories (e.g. you cannot add "health" if it doesn't exist).
+3. Assign 2-5 tags. Include at least one broad category and one specific tag.
+4. Return full dot-notation paths.
+
+Return JSON only:
+{{
+  "tags": ["path.to.tag", ...],
+  "new_tags": [{{"path": "parent.child.new-label", "description": "what belongs here"}}],
+  "confidence": {{"path.to.tag": 0.0-1.0}}
+}}"""
+
+TAG_USER = """Available tag tree:
+{tag_tree}
+
+Memory to tag:
+Type: {memory_type}
+Content: "{content}" """
+
+
+def tag_user(tag_tree_text: str, memory_type: str, content: str) -> str:
+    return TAG_USER.format(
+        tag_tree=tag_tree_text,
+        memory_type=memory_type,
+        content=content,
+    )
+
+
+def format_tag_tree_for_prompt(nodes: dict) -> str:
+    """Format the tag tree as an indented text block for the tagging prompt."""
+    lines = []
+
+    def _render(path: str, depth: int) -> None:
+        node = nodes.get(path)
+        if not node:
+            return
+        indent = "  " * depth
+        desc = f"  # {node['description']}" if node.get("description") else ""
+        count = f" ({node.get('memory_count', 0)} memories)"
+        lines.append(f"{indent}{path}{count}{desc}")
+        children = [
+            p for p, n in nodes.items()
+            if n.get("parent_path") == path and not n.get("is_deprecated")
+        ]
+        for child in sorted(children):
+            _render(child, depth + 1)
+
+    roots = [p for p, n in nodes.items() if not n.get("parent_path") and not n.get("is_deprecated")]
+    for root in sorted(roots):
+        _render(root, 0)
+    return "\n".join(lines) if lines else "(no tags yet)"
+
+
+# ─────────────────────────────────────────────────────────────
+# Consolidation
+# ─────────────────────────────────────────────────────────────
+
+TAG_MERGE_SYSTEM = """You are reviewing a memory tag taxonomy for redundancy.
+Return JSON only."""
+
+TAG_MERGE_USER = """Are these two tags essentially the same concept?
+Tag A: "{path_a}" — {desc_a} ({count_a} memories)
+Tag B: "{path_b}" — {desc_b} ({count_b} memories)
+
+If yes, which path should be the canonical name?
+Return: {{"same": true, "canonical": "path.to.keep"}} or {{"same": false}}"""
+
+TAG_SPLIT_USER = """The tag "{path}" has {count} memories and appears to contain multiple distinct concepts.
+
+Sample memories:
+{samples}
+
+Should this tag be split into more specific child tags?
+If yes, propose the split (max 4 children).
+Return:
+{{
+  "should_split": true,
+  "children": [{{"path": "parent.new-child", "description": "...", "memory_indices": [0,1,2]}}]
+}}
+Or: {{"should_split": false}}"""
+
+REFLECTION_SYSTEM = """You are generating reflective insights from a collection of memories.
+Return JSON only."""
+
+REFLECTION_USER = """Given these recent memories about user "{user_id}", identify the 3 most significant patterns or insights.
+Each insight should synthesise multiple memories and cite which memory IDs it derives from.
+
+Memories:
+{memories}
+
+Return:
+[{{"insight": "...", "source_memory_ids": ["uuid", ...]}}]"""

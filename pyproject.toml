@@ -1,0 +1,68 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "memoryweave"
+version = "0.1.0"
+description = "LLM-agnostic long-term memory service"
+requires-python = ">=3.13"
+
+dependencies = [
+    # Web framework
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    # Data validation / settings
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+
+    # LLM routing — supports Ollama, OpenAI, Anthropic, Gemini, OpenRouter, etc.
+    "litellm>=1.49",
+
+    # Async HTTP
+    "httpx>=0.28",
+
+    # Storage: Postgres
+    "asyncpg>=0.30",
+
+    # Storage: Qdrant
+    "qdrant-client>=1.13",
+
+    # Embeddings + reranking
+    "openai>=1.57",               # OpenAI-compat embedding client (Ollama etc.)
+    "sentence-transformers>=3.3", # Cross-encoder reranking + local embeddings
+    "torch>=2.5",
+
+    # NLP / processing
+    "mmh3>=4.1",                  # MurmurHash for BM25 token IDs + dedup lock keys
+    "spacy>=3.8",                 # NER for entropy scoring
+
+    # Observability
+    "structlog>=24.4",
+
+    # Utilities
+    "more-itertools>=10.5",
+    "python-dateutil>=2.9",
+    "tenacity>=9.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=6.0",
+    "httpx>=0.28",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/memoryweave"]
