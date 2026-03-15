@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import Literal, Optional
-from uuid import UUID, uuid4
+from typing import Any, Literal, Optional, cast
+from uuid import UUID
 
 from memoryweave.config import IngestionSettings
 from memoryweave.llm.pipeline import PipelineLLMProvider
@@ -34,6 +34,43 @@ from memoryweave.storage.qdrant import QdrantStore
 from memoryweave.storage.tag_cache import TagCache
 
 logger = logging.getLogger(__name__)
+
+
+# ─────────────────────────────────────────────────────────────
+# Helpers for safely extracting typed data from Any-typed LLM responses
+# ─────────────────────────────────────────────────────────────
+
+def _any_to_dict(raw: Any) -> dict[str, Any]:
+    """Convert an Any-typed mapping to dict[str, Any]."""
+    if not isinstance(raw, dict):
+        return {}
+    return cast(dict[str, Any], raw)
+
+
+def _safe_fact_list(raw: Any, limit: int) -> list[dict[str, Any]]:
+    """Extract a typed list of fact dicts from an Any-typed LLM response."""
+    if not isinstance(raw, list):
+        return []
+    result: list[dict[str, Any]] = []
+    for item in cast(list[Any], raw)[:limit]:
+        if isinstance(item, dict) and "statement" in item:
+            result.append(_any_to_dict(item))
+    return result
+
+
+def _extract_contradiction_list(raw: Any) -> list[dict[str, Any]]:
+    """Extract contradiction dicts from an Any-typed LLM response."""
+    if not isinstance(raw, dict):
+        return []
+    d = _any_to_dict(raw)
+    raw_list = d.get("contradictions")
+    if not isinstance(raw_list, list):
+        return []
+    result: list[dict[str, Any]] = []
+    for item in cast(list[Any], raw_list):
+        if isinstance(item, dict):
+            result.append(_any_to_dict(item))
+    return result
 
 
 class IngestionService:
@@ -175,15 +212,10 @@ class IngestionService:
             )
             return 1
 
-        if not isinstance(extracted, list):
-            extracted = []
-
-        extracted = extracted[: self.settings.max_facts_per_turn]
+        extracted_facts = _safe_fact_list(extracted, self.settings.max_facts_per_turn)
         facts_stored = 0
 
-        for fact in extracted:
-            if not isinstance(fact, dict) or "statement" not in fact:
-                continue
+        for fact in extracted_facts:
             try:
                 stored = await self._process_fact(
                     user_id=user_id,
@@ -199,7 +231,7 @@ class IngestionService:
                 logger.warning("Fact processing failed [error=%s fact=%s]", e, str(fact)[:100])
 
         # If nothing was extractable, store raw as episodic
-        if not facts_stored and not extracted:
+        if not facts_stored and not extracted_facts:
             await self._store_memory(
                 user_id=user_id,
                 content=content,
@@ -216,19 +248,21 @@ class IngestionService:
     async def _process_fact(
         self,
         user_id: str,
-        fact: dict,
+        fact: dict[str, Any],
         timestamp: datetime,
         episodic_log_id: UUID,
         session_id: Optional[str],
         source_text: str,
     ) -> bool:
-        statement = fact["statement"]
-        importance = min(1.0, fact.get("importance", 5) / 10.0)
-        contradicts_hint = fact.get("contradicts_hint")
+        statement: str = str(fact["statement"])
+        raw_importance = fact.get("importance", 5)
+        importance = min(1.0, (raw_importance if isinstance(raw_importance, (int, float)) else 5) / 10.0)
+        contradicts_hint: Any = fact.get("contradicts_hint")
         memory_type = "semantic"
 
         try:
-            t_valid_start = datetime.fromisoformat(fact["t_valid_start"]) if fact.get("t_valid_start") else timestamp
+            raw_valid_start = fact.get("t_valid_start")
+            t_valid_start = datetime.fromisoformat(str(raw_valid_start)) if raw_valid_start else timestamp
         except (ValueError, TypeError):
             t_valid_start = timestamp
 
@@ -287,31 +321,31 @@ class IngestionService:
             if not candidates:
                 return []
 
-            existing = [
+            existing: list[dict[str, Any]] = [
                 {
                     "id": mem_id,
-                    "content": payload["content"],
-                    "t_valid_start": payload.get("t_valid_start", ""),
-                    "t_valid_end": payload.get("t_valid_end", ""),
+                    "content": str(payload.get("content", "")),
+                    "t_valid_start": str(payload.get("t_valid_start", "")),
+                    "t_valid_end": str(payload.get("t_valid_end", "")),
                 }
-                for mem_id, score, payload in candidates
+                for mem_id, _score, payload in candidates
             ]
 
-            result = await self.llm.complete_json(
+            raw_result: Any = await self.llm.complete_json(
                 system=CONTRADICTION_SYSTEM,
                 user=contradiction_user(new_statement, existing),
                 max_tokens=500,
             )
-            contradiction_list = result.get("contradictions", []) if isinstance(result, dict) else []
-            contradicted_ids = []
+            contradiction_list: list[dict[str, Any]] = _extract_contradiction_list(raw_result)
+            contradicted_ids: list[UUID] = []
 
             for item in contradiction_list:
-                old_id = UUID(item["memory_id"])
+                old_id = UUID(str(item["memory_id"]))
                 if self.settings.contradiction_strategy == "invalidate_old":
                     await self.postgres.invalidate_memory(old_id)
                     logger.info(
                         "Memory invalidated (contradiction) [invalidated=%s reason=%s]",
-                        old_id, item.get("reason", ""),
+                        old_id, str(item.get("reason", "")),
                     )
                 contradicted_ids.append(old_id)
 
@@ -332,32 +366,44 @@ class IngestionService:
             nodes = await self.tag_cache.get_nodes_dict()
             tag_tree_text = format_tag_tree_for_prompt(nodes)
 
-            result = await self.llm.complete_json(
+            raw_result: Any = await self.llm.complete_json(
                 system=TAG_SYSTEM,
                 user=tag_user(tag_tree_text, memory_type, content),
                 max_tokens=600,
             )
-            if not isinstance(result, dict):
+            if not isinstance(raw_result, dict):
                 return [], {}
 
-            tags = result.get("tags", [])
-            confidence = result.get("confidence", {})
-            new_tags = result.get("new_tags", [])
+            result_dict: dict[str, Any] = _any_to_dict(raw_result)
+            tags_raw = result_dict.get("tags", [])
+            tags: list[str] = [str(t) for t in tags_raw if isinstance(tags_raw, list)]
+            confidence: dict[str, float] = {}
+            confidence_raw: Any = result_dict.get("confidence")
+            if isinstance(confidence_raw, dict):
+                for k, v in cast(dict[str, Any], confidence_raw).items():
+                    confidence[str(k)] = float(v) if isinstance(v, (int, float)) else 0.8
+            new_tags: list[dict[str, Any]] = []
+            new_tags_raw: Any = result_dict.get("new_tags")
+            if isinstance(new_tags_raw, list):
+                for nt in cast(list[Any], new_tags_raw):
+                    if isinstance(nt, dict):
+                        new_tags.append(_any_to_dict(nt))
 
             # Create any new tags the LLM proposed
             for new_tag in new_tags:
-                if not isinstance(new_tag, dict) or "path" not in new_tag:
+                if "path" not in new_tag:
                     continue
-                path = new_tag["path"]
+                path: str = str(new_tag["path"])
                 # Validate depth and parent exists
-                parts = path.split(".")
+                parts: list[str] = path.split(".")
                 if len(parts) > 5:
                     continue
-                parent = ".".join(parts[:-1]) if len(parts) > 1 else None
+                parent: Optional[str] = ".".join(parts[:-1]) if len(parts) > 1 else None
                 if parent and parent not in nodes:
                     logger.debug("Skipping new tag — parent not found [path=%s]", path)
                     continue
-                await self.postgres.create_tag(path, new_tag.get("description", ""), parent)
+                desc = str(new_tag.get("description", ""))
+                await self.postgres.create_tag(path, desc, parent)
                 self.tag_cache.invalidate()
                 logger.info("New tag created by pipeline [path=%s]", path)
 
@@ -378,7 +424,7 @@ class IngestionService:
         session_id: Optional[str] = None,
         source_text: Optional[str] = None,
         tags: Optional[list[str]] = None,
-        tag_confidence: Optional[dict] = None,
+        tag_confidence: Optional[dict[str, float]] = None,
         contradicts: Optional[list[UUID]] = None,
         contradiction_checked: bool = False,
     ) -> MemoryRecord:
@@ -415,3 +461,5 @@ class IngestionService:
             logger.warning("Qdrant upsert failed, will resync [error=%s]", e)
 
         return memory
+
+

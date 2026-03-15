@@ -21,10 +21,10 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 import litellm
-from litellm import ModelResponse, acompletion
+from litellm import ModelResponse
 
 from memoryweave.config import PipelineLLMSettings
 
@@ -32,6 +32,13 @@ logger = logging.getLogger(__name__)
 
 # Suppress LiteLLM's verbose logging unless trace mode is on
 litellm.suppress_debug_info = True
+
+
+async def _call_acompletion(**kwargs: Any) -> ModelResponse:
+    """Thin typed wrapper around litellm.acompletion to isolate Unknown-typed stubs."""
+    fn: Any = getattr(litellm, "acompletion")
+    result = await fn(**kwargs)
+    return cast(ModelResponse, result)
 
 
 class PipelineLLMProvider:
@@ -60,7 +67,7 @@ class PipelineLLMProvider:
         max_tokens: int = 1000,
     ) -> str:
         """Raw completion — returns the assistant message content as a string."""
-        raw_response = await acompletion(
+        response = await _call_acompletion(
             messages=[
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
@@ -68,7 +75,6 @@ class PipelineLLMProvider:
             max_tokens=max_tokens,
             **self._kwargs,
         )
-        response = cast(ModelResponse, raw_response)
         content = response.choices[0].message.content
         return content.strip() if content is not None else ""
 

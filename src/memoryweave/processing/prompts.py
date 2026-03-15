@@ -6,6 +6,7 @@ Keeping prompts in one module makes them easy to audit, version, and tune.
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 
 # ─────────────────────────────────────────────────────────────
@@ -65,8 +66,8 @@ Return: {{"contradictions": [{{"memory_id": "...", "reason": "..."}}]}}
 If no contradictions: {{"contradictions": []}}"""
 
 
-def contradiction_user(new_statement: str, existing: list[dict]) -> str:
-    lines = []
+def contradiction_user(new_statement: str, existing: list[dict[str, Any]]) -> str:
+    lines: list[str] = []
     for i, m in enumerate(existing, 1):
         valid_range = m["t_valid_start"]
         if m.get("t_valid_end"):
@@ -118,9 +119,9 @@ def tag_user(tag_tree_text: str, memory_type: str, content: str) -> str:
     )
 
 
-def format_tag_tree_for_prompt(nodes: dict) -> str:
+def format_tag_tree_for_prompt(nodes: dict[str, Any]) -> str:
     """Format the tag tree as an indented text block for the tagging prompt."""
-    lines = []
+    lines: list[str] = []
 
     def _render(path: str, depth: int) -> None:
         node = nodes.get(path)

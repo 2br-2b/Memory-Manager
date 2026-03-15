@@ -16,8 +16,8 @@ from __future__ import annotations
 import asyncio
 import math
 from abc import ABC, abstractmethod
+from typing import Any
 from concurrent.futures import ThreadPoolExecutor
-from typing import Optional
 
 from more_itertools import chunked
 from openai import AsyncOpenAI
@@ -90,12 +90,14 @@ class SentenceTransformerEmbeddingProvider(EmbeddingProvider):
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
         loop = asyncio.get_event_loop()
-        return await loop.run_in_executor(
+        _encode: Any = getattr(self.model, "encode")
+        result: list[list[float]] = await loop.run_in_executor(
             self._executor,
-            lambda: self.model.encode(
-                texts, normalize_embeddings=True, show_progress_bar=False
+            lambda: _encode(
+                texts, normalize_embeddings=True, show_progress_bar=False, convert_to_numpy=True
             ).tolist(),
         )
+        return result
 
 
 def make_embedding_provider(settings: EmbeddingSettings) -> EmbeddingProvider:

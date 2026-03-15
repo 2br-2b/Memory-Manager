@@ -7,7 +7,7 @@ One collection per user: mw_memories_{user_id}
 from __future__ import annotations
 
 import logging
-from typing import Optional
+from typing import Any, Optional
 from uuid import UUID
 
 from qdrant_client import AsyncQdrantClient
@@ -37,7 +37,7 @@ from qdrant_client.models import (
 )
 
 from memoryweave.config import QdrantSettings
-from memoryweave.models import MemoryRecord, MemoryRecordWithScore
+from memoryweave.models import MemoryRecord
 
 logger = logging.getLogger(__name__)
 
@@ -203,7 +203,7 @@ class QdrantStore:
         include_invalid: bool = False,
         valid_at: Optional[str] = None,  # ISO datetime string
         min_importance: Optional[float] = None,
-    ) -> list[tuple[str, float, dict]]:
+    ) -> list[tuple[str, float, dict[str, Any]]]:
         """
         Hybrid search using Qdrant server-side RRF fusion.
         Returns list of (memory_id, score, payload).
@@ -243,7 +243,7 @@ class QdrantStore:
             # Either no end date, or end date is after valid_at
             # (Qdrant doesn't support OR easily, so we rely on is_valid for now)
 
-        conditions: list[Condition] = must_conditions  # type: ignore[assignment]
+        conditions: list[Condition] = list(must_conditions)
         qdrant_filter = Filter(must=conditions) if conditions else None
 
         results = await self._c.query_points(
@@ -267,8 +267,9 @@ class QdrantStore:
             with_payload=True,
         )
 
-        return [
-            (r.payload["memory_id"], r.score, dict(r.payload))
-            for r in results.points
-            if r.payload is not None
-        ]
+        out: list[tuple[str, float, dict[str, Any]]] = []
+        for r in results.points:
+            if r.payload is not None:
+                payload: dict[str, Any] = dict(r.payload)
+                out.append((str(payload["memory_id"]), r.score, payload))
+        return out

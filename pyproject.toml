@@ -55,6 +55,7 @@ dev = [
     "ruff>=0.8",
     "mypy>=1.13",
     "pyright>=1.1",
+    "asyncpg-stubs>=0.31",
 ]
 
 [tool.pytest.ini_options]

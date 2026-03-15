@@ -14,7 +14,6 @@ from uuid import UUID
 
 from memoryweave.config import RetrievalSettings
 from memoryweave.models import (
-    MemoryRecord,
     MemoryRecordWithScore,
     RetrieveFilters,
     RetrieveResponse,
@@ -107,10 +106,9 @@ class RetrievalService:
         # ── Stage 3: Fetch full records from Postgres ───────────
         # Qdrant payload has what we need for scoring, but Postgres
         # has the authoritative record for return
-        memory_ids = [UUID(mem_id) for mem_id, _, _ in raw_results]
         scored: list[MemoryRecordWithScore] = []
 
-        for mem_id, qdrant_score, payload in raw_results:
+        for mem_id, qdrant_score, _payload in raw_results:
             memory = await self.postgres.get_memory(UUID(mem_id))
             if memory is None:
                 continue

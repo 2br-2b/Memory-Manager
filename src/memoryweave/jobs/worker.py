@@ -9,8 +9,11 @@ import asyncio
 import logging
 
 from memoryweave.config import IngestionSettings
+from memoryweave.processing.embedding import EmbeddingProvider
+from memoryweave.processing.sparse import BM25SparseEncoder
 from memoryweave.services.ingestion import IngestionService
 from memoryweave.storage.postgres import PostgresStore
+from memoryweave.storage.qdrant import QdrantStore
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +76,7 @@ class IngestionWorker:
         self._running = False
 
 
-async def periodic_qdrant_resync(postgres: PostgresStore, qdrant, embedder, sparse_encoder) -> None:
+async def periodic_qdrant_resync(postgres: PostgresStore, qdrant: QdrantStore, embedder: EmbeddingProvider, sparse_encoder: BM25SparseEncoder) -> None:
     """
     Background task: re-attempt Qdrant upserts for memories where qdrant_synced=False.
     Runs every 5 minutes.

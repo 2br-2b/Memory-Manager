@@ -8,12 +8,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable, Coroutine
 from datetime import datetime, timezone, timedelta
-from typing import Callable, Optional
+from typing import Any, Optional
 
 from memoryweave.models import TagTree
 
 logger = logging.getLogger(__name__)
+
+# Loader signature: async () -> TagTree
+_LoaderType = Callable[[], Coroutine[Any, Any, TagTree]]
 
 
 class TagCache:
@@ -22,9 +26,9 @@ class TagCache:
         self._loaded_at: Optional[datetime] = None
         self._ttl = timedelta(seconds=ttl_seconds)
         self._lock = asyncio.Lock()
-        self._loader: Optional[Callable] = None
+        self._loader: Optional[_LoaderType] = None
 
-    def set_loader(self, loader: Callable) -> None:
+    def set_loader(self, loader: _LoaderType) -> None:
         """Set the async function to call when cache needs refreshing."""
         self._loader = loader
 
@@ -37,7 +41,7 @@ class TagCache:
                     logger.debug("Tag cache refreshed")
         return self._tree
 
-    async def get_nodes_dict(self) -> dict:
+    async def get_nodes_dict(self) -> dict[str, Any]:
         tree = await self.get_tree()
         if tree is None:
             return {}

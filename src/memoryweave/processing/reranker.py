@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import re
 from concurrent.futures import ThreadPoolExecutor
-from typing import Optional
+from typing import Any, Optional, cast
 
 from memoryweave.config import RerankerSettings
 from memoryweave.models import MemoryRecordWithScore
@@ -52,20 +52,23 @@ class CrossEncoderReranker:
         pairs = [(query, c.memory.content) for c in candidates]
         model = self._model
 
-        scores = await loop.run_in_executor(
-            self._executor,
-            lambda: model.predict(pairs).tolist(),
-        )
+        _predict: Any = getattr(model, "predict")
+
+        def _run_predict() -> list[float]:
+            scores: Any = _predict(pairs, convert_to_numpy=True)
+            return [float(s) for s in cast(list[Any], scores)]
+
+        raw_scores: list[float] = await loop.run_in_executor(self._executor, _run_predict)
 
         reranked = sorted(
-            zip(scores, candidates),
+            zip(raw_scores, candidates),
             key=lambda x: x[0],
             reverse=True,
         )
-        result = []
+        result: list[MemoryRecordWithScore] = []
         for score, candidate in reranked:
-            candidate.score_breakdown["cross_encoder"] = float(score)
-            candidate.score = float(score)
+            candidate.score_breakdown["cross_encoder"] = score
+            candidate.score = score
             result.append(candidate)
         return result
 

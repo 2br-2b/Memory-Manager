@@ -10,11 +10,11 @@ import asyncio
 import json
 import logging
 from contextlib import asynccontextmanager
-from datetime import datetime
-from typing import Any, AsyncIterator, Callable, Optional
+from collections.abc import Callable
+from typing import Any, AsyncIterator, Optional
 from uuid import UUID
 
-import asyncpg
+import asyncpg  # type: ignore[import-untyped]
 import mmh3
 
 from memoryweave.config import PostgresSettings
@@ -55,7 +55,7 @@ class PostgresStore:
         async with self._pool.acquire() as conn:
             yield conn
 
-    async def execute(self, sql: str, *args) -> str:
+    async def execute(self, sql: str, *args: Any) -> str:
         async with self.acquire() as conn:
             return await conn.execute(sql, *args)
 
@@ -157,9 +157,9 @@ class PostgresStore:
 
     async def get_memory_history(self, memory_id: UUID) -> list[MemoryRecord]:
         """Follow the superseded_by chain to return full temporal history."""
-        memories = []
-        current_id = memory_id
-        seen = set()
+        memories: list[MemoryRecord] = []
+        current_id: UUID | None = memory_id
+        seen: set[UUID] = set()
         async with self.acquire() as conn:
             while current_id and current_id not in seen:
                 seen.add(current_id)
@@ -234,7 +234,7 @@ class PostgresStore:
         return [_row_to_memory(r) for r in rows], total
 
     async def patch_memory(self, memory_id: UUID, patch: MemoryPatch) -> Optional[MemoryRecord]:
-        sets = []
+        sets: list[str] = []
         params: list[Any] = []
         p = 1
 
@@ -305,7 +305,7 @@ class PostgresStore:
             )
         return [r["user_id"] for r in rows]
 
-    async def get_user_stats(self, user_id: str) -> dict:
+    async def get_user_stats(self, user_id: str) -> dict[str, Any]:
         async with self.acquire() as conn:
             total = await conn.fetchval(
                 "SELECT COUNT(*) FROM memory_records WHERE user_id=$1", user_id
@@ -352,7 +352,7 @@ class PostgresStore:
             "newest_memory": newest,
         }
 
-    async def delete_user_data(self, user_id: str) -> dict:
+    async def delete_user_data(self, user_id: str) -> dict[str, Any]:
         async with self.acquire() as conn:
             memories = await conn.fetchval(
                 "SELECT COUNT(*) FROM (DELETE FROM memory_records WHERE user_id=$1 RETURNING id) d",
@@ -379,12 +379,12 @@ class PostgresStore:
         roots = [p for p, n in nodes.items() if not n.parent_path]
         return TagTree(nodes=nodes, roots=roots)
 
-    async def get_tag_node(self, path: str) -> Optional[dict]:
+    async def get_tag_node(self, path: str) -> Optional[dict[str, Any]]:
         async with self.acquire() as conn:
             row = await conn.fetchrow("SELECT * FROM tag_nodes WHERE path=$1", path)
-        return dict(row) if row else None
+        return {k: v for k, v in row.items()} if row else None
 
-    async def create_tag(self, path: str, description: str = "", parent_path: Optional[str] = None) -> dict:
+    async def create_tag(self, path: str, description: str = "", parent_path: Optional[str] = None) -> dict[str, Any]:
         label = path.split(".")[-1]
         depth = path.count(".")
         async with self.acquire() as conn:
@@ -400,9 +400,9 @@ class PostgresStore:
             )
         if row is None:
             raise RuntimeError(f"INSERT INTO tag_nodes returned no row for path={path!r}")
-        return dict(row)
+        return {k: v for k, v in row.items()}
 
-    async def update_tag(self, path: str, description: Optional[str] = None) -> Optional[dict]:
+    async def update_tag(self, path: str, description: Optional[str] = None) -> Optional[dict[str, Any]]:
         if description is None:
             return await self.get_tag_node(path)
         async with self.acquire() as conn:
@@ -411,7 +411,7 @@ class PostgresStore:
                 "WHERE path=$2 RETURNING *",
                 description, path,
             )
-        return dict(row) if row else None
+        return {k: v for k, v in row.items()} if row else None
 
     async def merge_tag(self, source_path: str, target_path: str) -> int:
         """Deprecate source_path, reassign all its memories to target_path."""
@@ -587,7 +587,7 @@ class PostgresStore:
     async def listen_for_notifications(
         self,
         channel: str,
-        callback: Callable,
+        callback: Callable[[], None],
     ) -> None:
         """
         Background coroutine: listen on a Postgres NOTIFY channel.
@@ -597,7 +597,9 @@ class PostgresStore:
         while True:
             try:
                 conn = await asyncpg.connect(dsn=self.settings.dsn)
-                await conn.add_listener(channel, lambda *_: asyncio.create_task(callback()))
+                def _listener(*_: object) -> None:
+                    callback()
+                await conn.add_listener(channel, _listener)
                 logger.debug("Listening for Postgres notifications [channel=%s]", channel)
                 # Keep the connection alive
                 while True:
@@ -647,7 +649,7 @@ class PostgresStore:
             )
         return run_id
 
-    async def finish_consolidation_run(self, run_id: UUID, result: dict) -> None:
+    async def finish_consolidation_run(self, run_id: UUID, result: dict[str, Any]) -> None:
         async with self.acquire() as conn:
             await conn.execute(
                 """
@@ -670,12 +672,12 @@ class PostgresStore:
                 error, run_id,
             )
 
-    async def get_last_consolidation_run(self) -> Optional[dict]:
+    async def get_last_consolidation_run(self) -> Optional[dict[str, Any]]:
         async with self.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT * FROM consolidation_runs ORDER BY started_at DESC LIMIT 1"
             )
-        return dict(row) if row else None
+        return {k: v for k, v in row.items()} if row else None
 
 
 # ─────────────────────────────────────────────────────────────
@@ -683,16 +685,18 @@ class PostgresStore:
 # ─────────────────────────────────────────────────────────────
 
 def _row_to_memory(row: asyncpg.Record) -> MemoryRecord:
-    d = dict(row)
+    d: dict[str, Any] = {k: v for k, v in row.items()}
     d["tag_confidence"] = json.loads(d["tag_confidence"]) if d.get("tag_confidence") else {}
-    d["source_memory_ids"] = [UUID(x) for x in (d.get("source_memory_ids") or [])]
-    d["contradicts"] = [UUID(x) for x in (d.get("contradicts") or [])]
+    source_ids: list[str] = d.get("source_memory_ids") or []
+    d["source_memory_ids"] = [UUID(x) for x in source_ids]
+    contradicts: list[str] = d.get("contradicts") or []
+    d["contradicts"] = [UUID(x) for x in contradicts]
     if d.get("superseded_by"):
-        d["superseded_by"] = UUID(d["superseded_by"])
+        d["superseded_by"] = UUID(str(d["superseded_by"]))
     return MemoryRecord(**d)
 
 
 def _row_to_job(row: asyncpg.Record) -> IngestionJob:
-    d = dict(row)
+    d: dict[str, Any] = {k: v for k, v in row.items()}
     d["payload"] = json.loads(d["payload"]) if d.get("payload") else {}
     return IngestionJob(**d)

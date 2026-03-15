@@ -7,19 +7,17 @@ The MCP server will be added in Stage 2.
 from __future__ import annotations
 
 import asyncio
-import logging
 from contextlib import asynccontextmanager
 from typing import Optional
 
 import structlog
-from fastapi import FastAPI, HTTPException, Depends, Query
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from memoryweave.config import get_settings, Settings
 from memoryweave.jobs.worker import IngestionWorker, periodic_qdrant_resync
 from memoryweave.llm.pipeline import PipelineLLMProvider
 from memoryweave.models import (
-    ConsolidationStatus,
     IngestTurnRequest,
     IngestTurnResponse,
     MemoryListResponse,
@@ -58,8 +56,8 @@ class AppState:
     llm: PipelineLLMProvider
     ingestion_service: IngestionService
     retrieval_service: RetrievalService
-    workers: list[asyncio.Task]
-    background_tasks: list[asyncio.Task]
+    workers: list[asyncio.Task[None]]
+    background_tasks: list[asyncio.Task[None]]
 
 
 state = AppState()
@@ -372,16 +370,14 @@ async def _reembed_memory(memory: MemoryRecord) -> None:
 # ─────────────────────────────────────────────────────────────
 
 @app.get("/api/v1/tags", tags=["tags"])
-async def list_tags(include_deprecated: bool = Query(False)):
+async def list_tags(include_deprecated: bool = Query(False)) -> dict[str, object]:
     tree = await state.tag_cache.get_tree()
     if not tree:
         return {"nodes": {}, "roots": []}
     nodes = {
-        path: node if isinstance(node, dict) else node.model_dump()
+        path: node.model_dump()
         for path, node in tree.nodes.items()
-        if include_deprecated or not (
-            node.get("is_deprecated") if isinstance(node, dict) else node.is_deprecated
-        )
+        if include_deprecated or not node.is_deprecated
     }
     return {"nodes": nodes, "roots": tree.roots}
 
@@ -398,7 +394,7 @@ async def get_tag(path: str):
     if tree:
         children = [
             p for p, n in tree.nodes.items()
-            if (n.get("parent_path") if isinstance(n, dict) else n.parent_path) == path
+            if n.parent_path == path
         ]
 
     return {"node": node, "children": children}
@@ -478,7 +474,7 @@ async def trigger_consolidation():
 # Logging
 # ─────────────────────────────────────────────────────────────
 
-def _configure_logging(settings) -> None:
+def _configure_logging(settings: Settings) -> None:
     import logging
     level = getattr(logging, settings.logging.level.upper(), logging.INFO)
 

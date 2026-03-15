@@ -4,7 +4,7 @@ Core data models for MemoryWeave.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
@@ -43,9 +43,9 @@ class MemoryRecord(BaseModel):
 
     # Provenance
     source_text: Optional[str] = None
-    source_memory_ids: list[UUID] = Field(default_factory=list)
+    source_memory_ids: list[UUID] = Field(default_factory=lambda: [])
     superseded_by: Optional[UUID] = None
-    contradicts: list[UUID] = Field(default_factory=list)
+    contradicts: list[UUID] = Field(default_factory=lambda: [])
     contradiction_checked: bool = False
     contradiction_strategy: str = "invalidate_old"
 
@@ -115,7 +115,7 @@ class IngestionJob(BaseModel):
     session_id: Optional[str] = None
     priority: int = Field(default=2, ge=1, le=3)   # 1=high, 2=normal, 3=low
     status: Literal["queued", "processing", "done", "failed", "partial"] = "queued"
-    payload: dict = Field(default_factory=dict)
+    payload: dict[str, Any] = Field(default_factory=dict)
     turns_submitted: int = 0
     turns_processed: int = 0
     facts_extracted: int = 0
@@ -166,7 +166,7 @@ class RetrieveRequest(BaseModel):
 class RetrieveResponse(BaseModel):
     memories: list[MemoryRecordWithScore]
     context_block: str                        # Pre-formatted for injection into a system prompt
-    retrieval_meta: dict
+    retrieval_meta: dict[str, Any]
 
 
 class MemoryListRequest(BaseModel):
@@ -210,8 +210,8 @@ class MergeTagRequest(BaseModel):
 
 
 class ConsolidationStatus(BaseModel):
-    last_run: Optional[dict] = None
-    current_run: Optional[dict] = None
+    last_run: Optional[dict[str, Any]] = None
+    current_run: Optional[dict[str, Any]] = None
     next_run_at: Optional[datetime] = None
 
 
@@ -221,7 +221,7 @@ class UserStats(BaseModel):
     invalid_memories: int
     pinned_memories: int
     by_type: dict[str, int]
-    top_tags: list[dict]
+    top_tags: list[dict[str, Any]]
     qdrant_unsynced: int
     queue_depth: int
     oldest_memory: Optional[datetime] = None

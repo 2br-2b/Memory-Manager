@@ -2,6 +2,7 @@
     "words": [
         "acompletion",
         "embedder",
+        "executemany",
         "groq",
         "healthcheck",
         "hnsw",
@@ -17,6 +18,7 @@
         "ossp",
         "plpgsql",
         "qdrant",
+        "rerank",
         "Reranker",
         "TIMESTAMPTZ",
         "trgm",

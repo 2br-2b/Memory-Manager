@@ -4,8 +4,8 @@ Reads SQL from migrations/versions/ and applies unapplied revisions.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
+import types
 from pathlib import Path
 
 import asyncpg
@@ -46,7 +46,7 @@ async def run_migrations(dsn: str) -> None:
                 logger.warning("Could not load migration spec for %s, skipping", path)
                 continue
             mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)  # type: ignore[union-attr]
+            spec.loader.exec_module(mod)
 
             revision = getattr(mod, "revision", path.stem)
             if revision in applied:
@@ -74,7 +74,7 @@ class _SQLRunner:
         self._conn = conn
         self._statements: list[str] = []
 
-    async def run_upgrade(self, mod) -> None:
+    async def run_upgrade(self, mod: types.ModuleType) -> None:
         """
         Collect SQL from op.execute() calls then run them.
         Patches the 'op' global that migration files import from alembic.
@@ -82,17 +82,16 @@ class _SQLRunner:
         import sys
         import types
 
-        # Create a fake alembic.op module
-        fake_op = types.SimpleNamespace(
-            execute=self._collect_sql
-        )
+        # Create a fake alembic.op module as a real ModuleType
+        fake_op_mod = types.ModuleType("alembic.op")
+        setattr(fake_op_mod, "execute", self._collect_sql)
         fake_alembic = types.ModuleType("alembic")
-        fake_alembic.op = fake_op  # type: ignore[attr-defined]
+        setattr(fake_alembic, "op", fake_op_mod)
         sys.modules.setdefault("alembic", fake_alembic)
-        sys.modules.setdefault("alembic.op", fake_op)  # type: ignore[arg-type]
+        sys.modules.setdefault("alembic.op", fake_op_mod)
 
         # Patch op in the migration module's globals
-        mod.op = fake_op  # type: ignore[attr-defined]
+        setattr(mod, "op", fake_op_mod)
         mod.upgrade()
 
         # Run all collected SQL statements
@@ -112,8 +111,8 @@ def _split_sql(sql: str) -> list[str]:
     Split a SQL string into individual statements at semicolons,
     but not semicolons inside function bodies ($$...$$).
     """
-    statements = []
-    current = []
+    statements: list[str] = []
+    current: list[str] = []
     in_dollar_quote = False
     i = 0
 
