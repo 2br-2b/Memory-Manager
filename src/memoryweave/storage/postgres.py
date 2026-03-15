@@ -679,6 +679,38 @@ class PostgresStore:
             )
         return {k: v for k, v in row.items()} if row else None
 
+    async def sample_memories_by_tag(self, tag_path: str, limit: int = 8) -> list[MemoryRecord]:
+        """Return a sample of valid memories that carry the given tag (across all users)."""
+        async with self.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT * FROM memory_records "
+                "WHERE $1 = ANY(tags) AND is_valid=TRUE "
+                "ORDER BY importance DESC LIMIT $2",
+                tag_path, limit,
+            )
+        return [_row_to_memory(r) for r in rows]
+
+    async def prune_deprecated_tags(self) -> int:
+        """
+        Delete deprecated leaf tag nodes that have 0 memories and no active children.
+        Returns the number of tags removed.
+        """
+        async with self.acquire() as conn:
+            result = await conn.execute(
+                """
+                DELETE FROM tag_nodes
+                WHERE is_deprecated = TRUE
+                  AND memory_count = 0
+                  AND path NOT IN (
+                      SELECT DISTINCT parent_path FROM tag_nodes
+                      WHERE parent_path IS NOT NULL AND is_deprecated = FALSE
+                  )
+                """
+            )
+        removed = int(result.split()[-1])
+        logger.info("Pruned deprecated empty tags [count=%d]", removed)
+        return removed
+
 
 # ─────────────────────────────────────────────────────────────
 # Row → model helpers

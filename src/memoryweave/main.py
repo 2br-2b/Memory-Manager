@@ -33,6 +33,7 @@ from memoryweave.models import (
 from memoryweave.processing.embedding import EmbeddingProvider, make_embedding_provider
 from memoryweave.processing.reranker import CrossEncoderReranker
 from memoryweave.processing.sparse import BM25SparseEncoder
+from memoryweave.services.consolidation import ConsolidationService
 from memoryweave.services.ingestion import IngestionService
 from memoryweave.services.retrieval import RetrievalService
 from memoryweave.storage.postgres import PostgresStore
@@ -56,6 +57,7 @@ class AppState:
     llm: PipelineLLMProvider
     ingestion_service: IngestionService
     retrieval_service: RetrievalService
+    consolidation_service: ConsolidationService
     workers: list[asyncio.Task[None]]
     background_tasks: list[asyncio.Task[None]]
 
@@ -134,6 +136,11 @@ async def lifespan(app: FastAPI):
         embedder=state.embedder,
         sparse_encoder=state.sparse_encoder,
         reranker=state.reranker,
+    )
+    state.consolidation_service = ConsolidationService(
+        postgres=state.postgres,
+        llm=state.llm,
+        tag_cache=state.tag_cache,
     )
 
     # ── Background tasks ───────────────────────────────────────
@@ -465,9 +472,12 @@ async def consolidation_status():
 
 @app.post("/api/v1/admin/consolidate", tags=["admin"])
 async def trigger_consolidation():
-    """Manually trigger the consolidation job."""
-    # For Stage 1 this is a stub — consolidation job implemented in Stage 4
-    return {"message": "Consolidation job not yet implemented (Stage 4)", "status": "not_implemented"}
+    """Manually trigger the tag consolidation job (merge, split, prune)."""
+    try:
+        result = await state.consolidation_service.run(triggered_by="api")
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 # ─────────────────────────────────────────────────────────────
