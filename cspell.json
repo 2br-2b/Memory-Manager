@@ -3,8 +3,11 @@
         "acompletion",
         "embedder",
         "groq",
+        "healthcheck",
         "hnsw",
         "Hnsw",
+        "initdb",
+        "isready",
         "litellm",
         "memoryweave",
         "mwpassword",
@@ -17,6 +20,7 @@
         "Reranker",
         "TIMESTAMPTZ",
         "trgm",
-        "upserts"
+        "upserts",
+        "uvicorn"
     ]
 }
