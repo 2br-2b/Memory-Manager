@@ -2,6 +2,17 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Documentation Maintenance
+
+Keep the following files in sync with any code or design changes:
+
+- **`README.md`** — update defaults table if config defaults change; update architecture diagram or API examples if endpoints or behaviour change.
+- **`ai/DESIGN.md`** — update the affected section whenever data models (`models.py`), storage schema (`migrations/`), service logic, or stage status changes.
+- **`ai/TODO.md`** — mark items complete when implemented; add new items when scope expands.
+- **`CLAUDE.md`** — update commands, module map, or architecture notes when the project structure or tooling changes.
+
+The `ai/RESEARCH.md` and `ai/GLOSSARY.md` files are reference documents and do not need updating unless new design decisions are made that contradict or extend them.
+
 ## Commands
 
 ```bash

@@ -156,7 +156,7 @@ All settings via environment variables. See `.env.example` for the full list.
 
 | Variable | Default | Description |
 |---|---|---|
-| `MEMORYWEAVE_PIPELINE_LLM__MODEL` | `ollama/llama3.2:3b` | LiteLLM model string for pipeline |
+| `MEMORYWEAVE_PIPELINE_LLM__MODEL` | `ollama/llama3.1:8b` | LiteLLM model string for pipeline |
 | `MEMORYWEAVE_PIPELINE_LLM__API_BASE` | `http://localhost:11434` | API base URL (Ollama default) |
 | `MEMORYWEAVE_EMBEDDING__MODEL` | `nomic-embed-text` | Embedding model name |
 | `MEMORYWEAVE_EMBEDDING__BASE_URL` | `http://localhost:11434/v1` | Embedding API base |

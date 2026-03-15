@@ -142,10 +142,7 @@ class MemoryRecord:
     source_memory_ids: list[UUID]     # Parent memories (if reflection)
     superseded_by: Optional[UUID]     # Points to newer record if invalidated
     contradicts: list[UUID]           # IDs of memories this contradicts
-    contradiction_checked: bool       # False if check was skipped due to LLM error
-
-    # Pipeline metadata
-    contradiction_checked: bool       # False if check was skipped (re-checked by consolidation)
+    contradiction_checked: bool       # False if check was skipped due to LLM error; re-checked by consolidation
 
     # Vectors (stored in Qdrant, referenced here by ID)
     qdrant_id: UUID

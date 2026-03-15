@@ -1,6 +1,6 @@
 # MemoryWeave TODO
 
-Current status: **Stage 1 complete (~75% overall)**. Core REST API, retrieval pipeline, storage, job queue, LLM ingestion pipeline, and tag consolidation are production-ready. Remaining work is the MCP server, UI, and ops hardening.
+Current status: **Stage 1 complete**. Core REST API, retrieval pipeline, storage, job queue, LLM ingestion pipeline, and tag consolidation are production-ready. Remaining work is the MCP server, UI, and ops hardening (Stages 2–4).
 
 ---
 

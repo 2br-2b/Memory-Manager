@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 from typing import Any, cast
 
+from memoryweave.config import TagSettings
 from memoryweave.llm.pipeline import PipelineLLMProvider
 from memoryweave.models import TagNode
 from memoryweave.processing.prompts import (
@@ -26,8 +27,6 @@ from memoryweave.storage.tag_cache import TagCache
 
 logger = logging.getLogger(__name__)
 
-# Tags with at least this many memories are candidates for splitting.
-SPLIT_THRESHOLD = 50
 # How many sample memories to show the LLM when deciding on a split.
 SPLIT_SAMPLE_SIZE = 8
 # Maximum merge-pair evaluations per run (limits LLM calls).
@@ -40,10 +39,12 @@ class ConsolidationService:
         postgres: PostgresStore,
         llm: PipelineLLMProvider,
         tag_cache: TagCache,
+        settings: TagSettings | None = None,
     ) -> None:
         self.postgres = postgres
         self.llm = llm
         self.tag_cache = tag_cache
+        self.settings = settings or TagSettings()
 
     async def run(self, triggered_by: str = "manual") -> dict[str, Any]:
         """Run the full consolidation pipeline and return a summary dict."""
@@ -174,7 +175,7 @@ class ConsolidationService:
         """
         overloaded = [
             n for n in nodes.values()
-            if not n.is_deprecated and n.memory_count >= SPLIT_THRESHOLD
+            if not n.is_deprecated and n.memory_count >= self.settings.split_threshold
         ]
 
         splits_created = 0
