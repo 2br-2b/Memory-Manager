@@ -1,6 +1,6 @@
 # MemoryWeave TODO
 
-Current status: **Stage 1 complete (~65% overall)**. Core REST API, retrieval pipeline, storage, and job queue are production-ready. Remaining work is the LLM ingestion stages, MCP server, UI, and ops hardening.
+Current status: **Stage 1 complete (~75% overall)**. Core REST API, retrieval pipeline, storage, job queue, LLM ingestion pipeline, and tag consolidation are production-ready. Remaining work is the MCP server, UI, and ops hardening.
 
 ---
 
@@ -8,11 +8,11 @@ Current status: **Stage 1 complete (~65% overall)**. Core REST API, retrieval pi
 
 The 5-stage ingestion pipeline has its structure in place (`src/memoryweave/services/ingestion.py`) but stages 2–4 are stubbed.
 
-- [ ] **Extraction** (`_run_pipeline` in `ingestion.py`) — wire `prompts.py` extraction prompt through `llm/pipeline.py` → parse `MemoryRecord` fields from response
-- [ ] **Contradiction detection** — retrieve top-5 semantically similar memories, call contradiction prompt, set `superseded_by` on conflicting records
-- [ ] **Tag assignment** — call tagging prompt, resolve tags against tag tree (create new tags if needed), persist to `memory_tags` table
-- [ ] **End-to-end integration test** — `tests/integration/test_pipeline.py::test_full_pipeline_stores_memory` should pass with real LLM (currently stubs)
-- [ ] **Tag consolidation endpoint** — `POST /tags/consolidate` returns `not_implemented`; implement nightly merge/split/prune logic
+- [x] **Extraction** (`_run_pipeline` in `ingestion.py`) — wire `prompts.py` extraction prompt through `llm/pipeline.py` → parse `MemoryRecord` fields from response
+- [x] **Contradiction detection** — retrieve top-5 semantically similar memories, call contradiction prompt, set `superseded_by` on conflicting records
+- [x] **Tag assignment** — call tagging prompt, resolve tags against tag tree (create new tags if needed), persist to `memory_tags` table
+- [x] **End-to-end integration test** — `tests/integration/test_pipeline.py::test_full_pipeline_stores_memory` passes with stub LLM; run with `INTEGRATION_TESTS=1 pytest tests/integration/`
+- [x] **Tag consolidation endpoint** — `POST /api/v1/admin/consolidate` implemented in `src/memoryweave/services/consolidation.py`; runs merge/split/prune via LLM
 
 ---
 

@@ -7,6 +7,7 @@
         "healthcheck",
         "hnsw",
         "Hnsw",
+        "huggingface",
         "initdb",
         "isready",
         "litellm",
@@ -17,12 +18,16 @@
         "openrouter",
         "ossp",
         "plpgsql",
+        "pyproject",
+        "PYTHONPATH",
         "qdrant",
         "rerank",
         "Reranker",
+        "spacy",
         "TIMESTAMPTZ",
         "trgm",
         "upserts",
-        "uvicorn"
+        "uvicorn",
+        "uvloop"
     ]
 }
