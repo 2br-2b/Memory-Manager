@@ -1,0 +1,138 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Commands
+
+```bash
+# Install dependencies
+uv sync
+
+# Run the service locally (dev)
+uv run uvicorn memoryweave.main:app --reload --host 0.0.0.0 --port 8000
+
+# Unit tests (no external services required)
+uv run pytest tests/unit/ -v
+
+# Single test
+uv run pytest tests/unit/test_mmr.py::test_mmr_selects_diverse_results -v
+
+# Integration tests (requires running Postgres + Qdrant + embedding model)
+docker compose up -d postgres qdrant
+INTEGRATION_TESTS=1 uv run pytest tests/integration/ -v
+
+# Lint
+uv run ruff check src/ tests/
+
+# Type check
+uv run pyright
+
+# Start full stack with local Ollama
+docker compose --profile llm up -d
+
+# Run database migrations only
+uv run python -c "import asyncio; from memoryweave.migrations import run_migrations; from memoryweave.config import get_settings; asyncio.run(run_migrations(get_settings().storage.postgres.dsn))"
+```
+
+## Type Checking
+
+Pyright is configured in strict mode (`pyrightconfig.json`). Never use `type: ignore` or any type suppression. Fix the underlying type issue instead.
+
+## Architecture
+
+MemoryWeave is a long-term memory service for LLM agents. The current state is **Stage 1 complete**: full ingestion pipeline, hybrid retrieval, and REST API. Stage 2 (MCP server) is next.
+
+### Data Flow
+
+**Ingestion (async):**
+```
+POST /api/v1/ingest/turn
+  → IngestionService.enqueue_turn()
+      → entropy_score() [heuristic, no LLM — filters phatic chatter below threshold 0.35]
+      → write to episodic_log (Postgres)
+      → enqueue to ingestion_jobs (Postgres SKIP LOCKED queue)
+
+[Background IngestionWorker — SKIP LOCKED polling at 500ms]
+  → Stage 2: LLM extraction (LiteLLM → prompts.py)
+  → Stage 3: Contradiction detection (semantic search + LLM)
+  → Stage 4: Tag assignment (LLM + TagCache)
+  → Stage 5: Embed (EmbeddingProvider) + store (Qdrant dense+sparse, Postgres metadata)
+```
+
+**Retrieval (sync):**
+```
+POST /api/v1/retrieve
+  → RetrievalService.retrieve()
+      → embed query
+      → Qdrant hybrid search (dense vector + BM25 sparse, server-side RRF fusion)
+      → temporal decay scoring (pinned memories bypass decay)
+      → CrossEncoderReranker
+      → MMR diversity selection
+```
+
+### Key Design Decisions
+
+- **No Redis.** Tag cache = in-process TTL dict invalidated via Postgres NOTIFY. Job queue = Postgres `SKIP LOCKED`. Dedup locks = `pg_try_advisory_lock`.
+- **Bi-temporal model.** Facts are never deleted — they are *invalidated* (`t_valid_end`, `t_system_invalidated`). `superseded_by` links the chain.
+- **Pipeline LLM is separate from host LLM.** Configured via LiteLLM model string (`MEMORYWEAVE_PIPELINE_LLM__MODEL`). Supports Ollama, OpenAI, Anthropic, Groq, OpenRouter.
+- **Qdrant collections are per-user.** Each `user_id` gets its own Qdrant collection, created lazily on first ingest.
+- **Hybrid retrieval dominates accuracy.** Per research in `ai/RESEARCH.md`: retrieval method accounts for a 20-point accuracy swing vs. 3–8 points from write strategy. BM25-only on extracted facts has a 46% retrieval failure rate under vocabulary mismatch.
+- **Tags are a controlled tree (max depth 5).** LLM creates new leaf tags at ingestion. The consolidation job (`ConsolidationService`) merges near-duplicates nightly. Tag cache is invalidated via Postgres NOTIFY on `tag_tree_updated`.
+
+### Module Map
+
+| Module | Responsibility |
+|---|---|
+| `main.py` | FastAPI app, lifespan wiring, all route handlers |
+| `config.py` | All settings via env vars (pydantic-settings) |
+| `models.py` | All Pydantic data models (`MemoryRecord`, `IngestTurnRequest`, etc.) |
+| `services/ingestion.py` | 5-stage ingestion pipeline |
+| `services/retrieval.py` | Retrieval + scoring pipeline |
+| `services/consolidation.py` | Tag merge/split/prune + reflection generation |
+| `llm/pipeline.py` | LiteLLM wrapper for the pipeline LLM |
+| `processing/prompts.py` | All LLM prompt templates |
+| `processing/sparse.py` | BM25 sparse encoder + entropy scoring |
+| `processing/embedding.py` | Embedding provider abstraction |
+| `processing/reranker.py` | Cross-encoder reranker + MMR |
+| `storage/postgres.py` | All Postgres operations (memories, tags, jobs, advisory locks) |
+| `storage/qdrant.py` | Qdrant vector operations + hybrid search |
+| `storage/tag_cache.py` | In-process TTL cache for the tag tree |
+| `jobs/worker.py` | Background SKIP LOCKED ingestion worker |
+
+### Design Documents
+
+- `ai/DESIGN.md` — Full system design spec (data model, MCP tool contracts, consolidation algorithm, future stages)
+- `ai/RESEARCH.md` — Research synthesis on LLM memory systems (A-MEM, SimpleMem, Mem0, key papers)
+- `ai/TODO.md` — Staged task list; current priority is Stage 2 MCP server
+- `ai/LOCALIZATION.md` — Crowdin i18n implementation plan (babel/gettext for backend, JSON for UI)
+
+## Localization (Crowdin)
+
+Translatable strings are marked with `_()` from `memoryweave.i18n` and extracted via `babel` into `.pot`/`.po` files. Crowdin syncs those files via the `crowdin.yml` config at the project root. The Stage 3 UI will use separate JSON locale files.
+
+```bash
+# Add babel to dev dependencies first (one-time)
+uv add --dev babel
+
+# Extract / update the source template after adding/changing strings
+uv run pybabel extract -F babel.cfg -k _ -o locales/memoryweave.pot src/
+uv run pybabel update -i locales/memoryweave.pot -d locales -D memoryweave
+
+# Initialize a new language
+uv run pybabel init -l fr -i locales/memoryweave.pot -d locales -D memoryweave
+
+# Compile .po → .mo (done at Docker build time; .mo files are gitignored)
+uv run pybabel compile -d locales -D memoryweave
+```
+
+See `ai/LOCALIZATION.md` for the full plan: runtime locale selection, Crowdin `crowdin.yml`, Dockerfile changes, and `.gitignore` additions.
+
+### Testing Approach
+
+- **Unit tests** (`tests/unit/`) — pure logic, no external services: entropy scoring, MMR, BM25 sparse encoding, tag logic
+- **Integration tests** (`tests/integration/`) — require running Postgres + Qdrant + an embedding model; gated by `INTEGRATION_TESTS=1`
+- **Stub LLM** (`tests/fixtures/stub_llm.py`, `tests/fixtures/llm_responses.json`) — use for integration tests to avoid real LLM calls
+
+### Environment
+
+All configuration is via environment variables prefixed `MEMORYWEAVE_`. See `.env.example` for the full list. Double underscores (`__`) navigate nested settings (e.g. `MEMORYWEAVE_PIPELINE_LLM__MODEL`).

@@ -18,6 +18,7 @@
         "openrouter",
         "ossp",
         "plpgsql",
+        "pybabel",
         "pyproject",
         "PYTHONPATH",
         "qdrant",
