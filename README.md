@@ -60,7 +60,7 @@ docker compose up memoryweave
 ```bash
 pip install uv
 uv sync
-uv run uvicorn memoryweave.main:app --reload --host 0.0.0.0 --port 8000
+uv run uvicorn memoryweave.main:app --reload --reload-exclude "logs/*" --reload-exclude "scripts/*" --host 0.0.0.0 --port 8005
 ```
 
 ---
