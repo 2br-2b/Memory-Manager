@@ -4,10 +4,127 @@ Core data models for MemoryWeave.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from enum import Enum
 from typing import Any, Literal, Optional
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
+
+
+def _empty_uuid_list() -> list[UUID]:
+    return []
+
+
+# ─────────────────────────────────────────────────────────────
+# Enums
+# ─────────────────────────────────────────────────────────────
+
+class MemoryType(str, Enum):
+    EPISODIC = "episodic"
+    SEMANTIC = "semantic"
+    REFLECTION = "reflection"
+
+
+class EpistemologicalStatus(str, Enum):
+    FACT = "fact"
+    OPINION = "opinion"
+    BELIEF = "belief"
+    PREFERENCE = "preference"
+    HYPOTHESIS = "hypothesis"
+    INTENTION = "intention"
+
+
+class MemoryCategory(str, Enum):
+    TRAIT = "trait"
+    STATE = "state"
+    VALUE = "value"           # Worldview beliefs, values (renamed from BELIEF to avoid confusion with EpistemologicalStatus)
+    GOAL = "goal"
+    ANTI_GOAL = "anti_goal"
+    RELATIONSHIP = "relationship"
+    EVENT = "event"
+    PROCEDURE = "procedure"
+    ENVIRONMENT = "environment"
+    SKILL = "skill"
+    CONSTRAINT = "constraint"
+    HABIT = "habit"
+    IDENTITY = "identity"
+    KNOWLEDGE = "knowledge"
+    UNCATEGORIZED = "uncategorized"
+
+
+class MemoryScope(str, Enum):
+    GLOBAL = "global"
+    SESSION = "session"
+
+
+class SourceType(str, Enum):
+    CONVERSATION = "conversation"
+    NOTE = "note"
+    DOCUMENT = "document"
+    MCP_TOOL = "mcp_tool"
+    WEB = "web"
+    SYSTEM = "system"
+
+
+class ContradictionStrategy(str, Enum):
+    INVALIDATE_OLD = "invalidate_old"
+    FLAG_CONFLICT = "flag_conflict"
+    KEEP_BOTH = "keep_both"
+
+
+class QuestionPriority(str, Enum):
+    CRITICAL = "critical"
+    NORMAL = "normal"
+    LOW = "low"
+
+
+class QuestionStatus(str, Enum):
+    PENDING = "pending"
+    ANSWERED = "answered"
+    DISMISSED = "dismissed"
+    AUTO_ANSWERED = "auto_answered"
+
+
+# ─────────────────────────────────────────────────────────────
+# User
+# ─────────────────────────────────────────────────────────────
+
+class User(BaseModel):
+    id: UUID = Field(default_factory=uuid4)
+    external_id: str
+    total_turns_ingested: int = 0
+    total_bytes_ingested: int = 0
+    total_memories_stored: int = 0
+    # Per-user overrides (None = use global config default)
+    max_active_questions: Optional[int] = None
+    question_stale_days: Optional[int] = None
+    max_question_length: Optional[int] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+# ─────────────────────────────────────────────────────────────
+# Clarification question
+# ─────────────────────────────────────────────────────────────
+
+class ClarificationQuestion(BaseModel):
+    id: UUID = Field(default_factory=uuid4)
+    user_id: str
+    question: str
+    context: Optional[str] = None
+    source_memory_ids: list[UUID] = Field(default_factory=_empty_uuid_list)
+    priority: QuestionPriority = QuestionPriority.NORMAL
+    status: QuestionStatus = QuestionStatus.PENDING
+    presented_to_user: bool = False
+    presented_at: Optional[datetime] = None
+    auto_answerable: bool = False
+    mcp_tool_hint: Optional[str] = None
+    auto_answer_attempted: bool = False
+    auto_answer_attempted_at: Optional[datetime] = None
+    answered_at: Optional[datetime] = None
+    answer: Optional[str] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 # ─────────────────────────────────────────────────────────────
@@ -20,13 +137,23 @@ class MemoryRecord(BaseModel):
     session_id: Optional[str] = None
     episodic_log_id: Optional[UUID] = None
 
-    memory_type: Literal["episodic", "semantic", "reflection"]
+    memory_type: MemoryType
     content: str
     summary: Optional[str] = None
     keywords: list[str] = Field(default_factory=list)
 
     tags: list[str] = Field(default_factory=list)
     tag_confidence: dict[str, float] = Field(default_factory=dict)
+
+    # Classification
+    epistemological_status: EpistemologicalStatus = EpistemologicalStatus.FACT
+    memory_category: MemoryCategory = MemoryCategory.UNCATEGORIZED
+    scope: MemoryScope = MemoryScope.GLOBAL
+
+    # Source provenance
+    source_type: SourceType = SourceType.CONVERSATION
+    source_mcp_tool: Optional[str] = None
+    source_document_id: Optional[str] = None
 
     # Bi-temporal
     t_valid_start: datetime
@@ -43,11 +170,11 @@ class MemoryRecord(BaseModel):
 
     # Provenance
     source_text: Optional[str] = None
-    source_memory_ids: list[UUID] = Field(default_factory=lambda: [])
+    source_memory_ids: list[UUID] = Field(default_factory=_empty_uuid_list)
     superseded_by: Optional[UUID] = None
-    contradicts: list[UUID] = Field(default_factory=lambda: [])
+    contradicts: list[UUID] = Field(default_factory=_empty_uuid_list)
     contradiction_checked: bool = False
-    contradiction_strategy: str = "invalidate_old"
+    contradiction_strategy: ContradictionStrategy = ContradictionStrategy.INVALIDATE_OLD
 
     # Qdrant sync state
     qdrant_id: UUID = Field(default_factory=uuid4)
@@ -78,6 +205,8 @@ class EpisodicEntry(BaseModel):
     entropy_score: float = 0.0
     importance_flag: bool = False
     processed: bool = False
+    content_hash: Optional[str] = None
+    storage_bytes: int = 0
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -134,7 +263,7 @@ class IngestionJob(BaseModel):
 class IngestTurnRequest(BaseModel):
     user_id: str
     session_id: str
-    turn_index: int
+    turn_index: Optional[int] = None   # auto-increments if omitted
     role: Literal["user", "assistant", "system"]
     content: str
     timestamp: Optional[datetime] = None
@@ -161,6 +290,8 @@ class RetrieveRequest(BaseModel):
     include_invalid: bool = False
     rerank: bool = True
     mmr: bool = True
+    session_id: Optional[str] = None
+    system_context: Optional[str] = None     # e.g. "claude-code"; boosts context.system.* tags
 
 
 class RetrieveResponse(BaseModel):
@@ -226,6 +357,8 @@ class UserStats(BaseModel):
     queue_depth: int
     oldest_memory: Optional[datetime] = None
     newest_memory: Optional[datetime] = None
+    total_turns_ingested: int = 0
+    total_bytes_ingested: int = 0
 
 
 # Models are defined in dependency order — no rebuild needed

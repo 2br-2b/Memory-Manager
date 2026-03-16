@@ -164,6 +164,12 @@ All settings via environment variables. See `.env.example` for the full list.
 | `MEMORYWEAVE_RETRIEVAL__MMR_ENABLED` | `true` | Enable MMR diversity reranking |
 | `MEMORYWEAVE_RETRIEVAL__MMR_LAMBDA` | `0.7` | MMR lambda (0=diversity, 1=relevance) |
 | `MEMORYWEAVE_INGESTION__ENTROPY_THRESHOLD` | `0.35` | Min score for extraction |
+| `MEMORYWEAVE_RETRIEVAL__SYSTEM_CONTEXT_BOOST` | `1.2` | Score multiplier for memories matching `system_context` tag |
+| `MEMORYWEAVE_CONSOLIDATION__CRON` | `0 3 * * *` | Nightly consolidation schedule; `"disabled"` to use external scheduler |
+| `MEMORYWEAVE_CONSOLIDATION__STALE_SESSION_HOURS` | `24` | Hours before SESSION-scoped memories are expired |
+| `MEMORYWEAVE_CONSOLIDATION__MAX_ACTIVE_QUESTIONS` | `10` | Max pending clarification questions per user |
+| `MEMORYWEAVE_CONSOLIDATION__QUESTION_STALE_DAYS` | `7` | Days before presented NORMAL/LOW questions are auto-dismissed |
+| `MEMORYWEAVE_CONSOLIDATION__MAX_QUESTION_LENGTH` | `500` | Max character length of a generated question |
 | `MEMORYWEAVE_AUTH__MODE` | `none` | `none` or `api_key` |
 
 ### LiteLLM model string examples

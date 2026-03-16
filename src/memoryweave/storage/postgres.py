@@ -2,7 +2,8 @@
 PostgreSQL storage layer.
 
 Handles: memory records, episodic log, tag nodes, tag closure table,
-ingestion job queue (SKIP LOCKED), advisory locks, IDF table.
+ingestion job queue (SKIP LOCKED), advisory locks, IDF table,
+user records, and clarification questions.
 """
 from __future__ import annotations
 
@@ -19,12 +20,15 @@ import mmh3
 
 from memoryweave.config import PostgresSettings
 from memoryweave.models import (
+    ClarificationQuestion,
     EpisodicEntry,
     IngestionJob,
     MemoryPatch,
     MemoryRecord,
+    QuestionStatus,
     TagNode,
     TagTree,
+    User,
 )
 
 logger = logging.getLogger(__name__)
@@ -60,8 +64,87 @@ class PostgresStore:
             return await conn.execute(sql, *args)
 
     # ─────────────────────────────────────────────────────────────
+    # Users
+    # ─────────────────────────────────────────────────────────────
+
+    async def upsert_user(self, external_id: str) -> User:
+        """Create user if not exists, return the current record."""
+        async with self.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                INSERT INTO users (external_id)
+                VALUES ($1)
+                ON CONFLICT (external_id) DO UPDATE SET updated_at = NOW()
+                RETURNING *
+                """,
+                external_id,
+            )
+        if row is None:
+            raise RuntimeError(f"upsert_user returned no row for external_id={external_id!r}")
+        return User(**{k: v for k, v in row.items()})
+
+    async def get_user(self, external_id: str) -> Optional[User]:
+        async with self.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT * FROM users WHERE external_id=$1", external_id
+            )
+        return User(**{k: v for k, v in row.items()}) if row else None
+
+    async def increment_user_stats(
+        self,
+        external_id: str,
+        turns: int = 0,
+        bytes_ingested: int = 0,
+        memories: int = 0,
+    ) -> None:
+        async with self.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE users SET
+                    total_turns_ingested  = total_turns_ingested  + $2,
+                    total_bytes_ingested  = total_bytes_ingested  + $3,
+                    total_memories_stored = total_memories_stored + $4,
+                    updated_at = NOW()
+                WHERE external_id = $1
+                """,
+                external_id, turns, bytes_ingested, memories,
+            )
+
+    async def update_user_settings(
+        self,
+        external_id: str,
+        max_active_questions: Optional[int] = None,
+        question_stale_days: Optional[int] = None,
+        max_question_length: Optional[int] = None,
+    ) -> Optional[User]:
+        async with self.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE users SET
+                    max_active_questions = COALESCE($2, max_active_questions),
+                    question_stale_days  = COALESCE($3, question_stale_days),
+                    max_question_length  = COALESCE($4, max_question_length),
+                    updated_at = NOW()
+                WHERE external_id = $1
+                RETURNING *
+                """,
+                external_id, max_active_questions, question_stale_days, max_question_length,
+            )
+        return User(**{k: v for k, v in row.items()}) if row else None
+
+    # ─────────────────────────────────────────────────────────────
     # Episodic log
     # ─────────────────────────────────────────────────────────────
+
+    async def get_next_turn_index(self, user_id: str, session_id: str) -> int:
+        """Return MAX(turn_index) + 1 for the given (user_id, session_id), or 0."""
+        async with self.acquire() as conn:
+            val = await conn.fetchval(
+                "SELECT COALESCE(MAX(turn_index) + 1, 0) FROM episodic_log "
+                "WHERE user_id=$1 AND session_id=$2",
+                user_id, session_id,
+            )
+        return int(val)
 
     async def log_episodic_turn(self, entry: EpisodicEntry) -> None:
         async with self.acquire() as conn:
@@ -69,14 +152,37 @@ class PostgresStore:
                 """
                 INSERT INTO episodic_log
                     (id, user_id, session_id, turn_index, role, content,
-                     timestamp, entropy_score, importance_flag, processed)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                     timestamp, entropy_score, importance_flag, processed,
+                     content_hash, storage_bytes)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
                 ON CONFLICT (user_id, session_id, turn_index) DO NOTHING
                 """,
                 entry.id, entry.user_id, entry.session_id, entry.turn_index,
                 entry.role, entry.content, entry.timestamp,
                 entry.entropy_score, entry.importance_flag, entry.processed,
+                entry.content_hash, entry.storage_bytes,
             )
+
+    async def get_recent_turns(
+        self,
+        user_id: str,
+        session_id: str,
+        before_index: int,
+        limit: int = 3,
+    ) -> list[dict[str, str]]:
+        """Return the N turns immediately before before_index in session order."""
+        async with self.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT role, content FROM episodic_log
+                WHERE user_id=$1 AND session_id=$2 AND turn_index < $3
+                ORDER BY turn_index DESC
+                LIMIT $4
+                """,
+                user_id, session_id, before_index, limit,
+            )
+        # Return in chronological order (oldest first)
+        return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
 
     async def is_turn_processed(self, user_id: str, session_id: str, turn_index: int) -> bool:
         async with self.acquire() as conn:
@@ -107,14 +213,16 @@ class PostgresStore:
                     id, user_id, session_id, episodic_log_id,
                     memory_type, content, summary, keywords,
                     tags, tag_confidence,
+                    epistemological_status, memory_category, scope,
+                    source_type, source_mcp_tool, source_document_id,
                     t_valid_start, t_valid_end, t_system_created, t_system_invalidated,
                     importance, pinned, access_count, last_accessed,
                     source_text, source_memory_ids, superseded_by,
                     contradicts, contradiction_checked, contradiction_strategy,
                     qdrant_id, qdrant_synced
                 ) VALUES (
-                    $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,
-                    $15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26
+                    $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,
+                    $17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32
                 )
                 ON CONFLICT (id) DO UPDATE SET
                     content = EXCLUDED.content,
@@ -122,6 +230,12 @@ class PostgresStore:
                     keywords = EXCLUDED.keywords,
                     tags = EXCLUDED.tags,
                     tag_confidence = EXCLUDED.tag_confidence,
+                    epistemological_status = EXCLUDED.epistemological_status,
+                    memory_category = EXCLUDED.memory_category,
+                    scope = EXCLUDED.scope,
+                    source_type = EXCLUDED.source_type,
+                    source_mcp_tool = EXCLUDED.source_mcp_tool,
+                    source_document_id = EXCLUDED.source_document_id,
                     t_valid_end = EXCLUDED.t_valid_end,
                     t_system_invalidated = EXCLUDED.t_system_invalidated,
                     importance = EXCLUDED.importance,
@@ -133,9 +247,12 @@ class PostgresStore:
                     updated_at = NOW()
                 """,
                 memory.id, memory.user_id, memory.session_id, memory.episodic_log_id,
-                memory.memory_type, memory.content, memory.summary,
+                memory.memory_type.value, memory.content, memory.summary,
                 memory.keywords,
                 memory.tags, json.dumps(memory.tag_confidence),
+                memory.epistemological_status.value, memory.memory_category.value,
+                memory.scope.value, memory.source_type.value,
+                memory.source_mcp_tool, memory.source_document_id,
                 memory.t_valid_start, memory.t_valid_end,
                 memory.t_system_created, memory.t_system_invalidated,
                 memory.importance, memory.pinned, memory.access_count,
@@ -144,7 +261,7 @@ class PostgresStore:
                 [str(x) for x in memory.source_memory_ids],
                 str(memory.superseded_by) if memory.superseded_by else None,
                 [str(x) for x in memory.contradicts],
-                memory.contradiction_checked, memory.contradiction_strategy,
+                memory.contradiction_checked, memory.contradiction_strategy.value,
                 memory.qdrant_id, memory.qdrant_synced,
             )
 
@@ -169,7 +286,6 @@ class PostgresStore:
                 if not row:
                     break
                 memories.append(_row_to_memory(row))
-                # Walk backwards via contradicts
                 superseded_rows = await conn.fetch(
                     "SELECT id FROM memory_records WHERE superseded_by=$1", current_id
                 )
@@ -202,7 +318,6 @@ class PostgresStore:
             p += 1
 
         if tags:
-            # Match memories that have ANY of the given tags (or descendants)
             conditions.append(f"tags && ${p}")
             params.append(tags)
             p += 1
@@ -339,6 +454,10 @@ class PostgresStore:
             newest = await conn.fetchval(
                 "SELECT MAX(created_at) FROM memory_records WHERE user_id=$1", user_id
             )
+            user_row = await conn.fetchrow(
+                "SELECT total_turns_ingested, total_bytes_ingested FROM users WHERE external_id=$1",
+                user_id,
+            )
         return {
             "total_memories": total,
             "valid_memories": valid,
@@ -350,6 +469,8 @@ class PostgresStore:
             "queue_depth": await self.job_queue_depth(),
             "oldest_memory": oldest,
             "newest_memory": newest,
+            "total_turns_ingested": user_row["total_turns_ingested"] if user_row else 0,
+            "total_bytes_ingested": user_row["total_bytes_ingested"] if user_row else 0,
         }
 
     async def delete_user_data(self, user_id: str) -> dict[str, Any]:
@@ -378,6 +499,15 @@ class PostgresStore:
         nodes = {r["path"]: TagNode(**dict(r)) for r in rows}
         roots = [p for p, n in nodes.items() if not n.parent_path]
         return TagTree(nodes=nodes, roots=roots)
+
+    async def get_tag_subtree_paths(self, path: str) -> list[str]:
+        """Return path and all descendant paths using the closure table."""
+        async with self.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT descendant_path FROM tag_closure WHERE ancestor_path=$1",
+                path,
+            )
+        return [r["descendant_path"] for r in rows]
 
     async def get_tag_node(self, path: str) -> Optional[dict[str, Any]]:
         async with self.acquire() as conn:
@@ -416,7 +546,6 @@ class PostgresStore:
     async def merge_tag(self, source_path: str, target_path: str) -> int:
         """Deprecate source_path, reassign all its memories to target_path."""
         async with self.acquire() as conn:
-            # Reassign memories
             result = await conn.execute(
                 """
                 UPDATE memory_records
@@ -426,13 +555,11 @@ class PostgresStore:
                 source_path, target_path,
             )
             count = int(result.split()[-1])
-            # Deprecate the source tag
             await conn.execute(
                 "UPDATE tag_nodes SET is_deprecated=TRUE, deprecated_replaced_by=$1, "
                 "updated_at=NOW() WHERE path=$2",
                 target_path, source_path,
             )
-            # Update memory counts
             await self._update_tag_memory_counts(conn)
         return count
 
@@ -456,6 +583,7 @@ class PostgresStore:
                 return
 
         seed = [
+            # User information
             ("user", None, "Information about the user"),
             ("user.identity", "user", "Name, age, location, occupation"),
             ("user.preferences", "user", "Likes, dislikes, tastes"),
@@ -465,25 +593,127 @@ class PostgresStore:
             ("user.relationships", "user", "Family, friends, colleagues"),
             ("user.health", "user", "Health conditions and habits"),
             ("user.beliefs", "user", "Values, opinions, worldview"),
+            # Context
             ("context", None, "Contextual information"),
             ("context.location", "context", "Geographic information"),
             ("context.location.current", "context.location", "Current location"),
             ("context.location.history", "context.location", "Past locations"),
             ("context.time", "context", "Temporal context and schedules"),
-            ("project", None, "Projects and work"),
-            ("project.status", "project", "Project states and progress"),
-            ("project.goals", "project", "Objectives and milestones"),
-            ("project.technical", "project", "Technical decisions and architecture"),
+            ("context.system", "context", "Which AI system/app the user was in"),
+            ("context.system.claude-code", "context.system", "Claude Code CLI"),
+            ("context.system.claude-desktop", "context.system", "Claude Desktop app"),
+            ("context.system.cursor", "context.system", "Cursor IDE"),
+            ("context.system.n8n", "context.system", "n8n workflow automation"),
+            ("context.system.web", "context.system", "Claude web interface"),
+            # Projects (plural — users work on multiple)
+            ("projects", None, "Projects and work"),
+            ("projects.status", "projects", "Project states and progress"),
+            ("projects.goals", "projects", "Objectives and milestones"),
+            ("projects.technical", "projects", "Technical decisions and architecture"),
+            # Knowledge
             ("knowledge", None, "Facts and information"),
             ("knowledge.fact", "knowledge", "Factual statements"),
             ("knowledge.opinion", "knowledge", "Opinions and assessments"),
+            # Events
             ("event", None, "Things that happen"),
             ("event.past", "event", "Past events"),
             ("event.planned", "event", "Upcoming events and plans"),
+            # Source (system-managed — protected from consolidation merge/prune)
+            ("source", None, "Where this memory came from"),
+            ("source.conversation", "source", "From a direct user conversation"),
+            ("source.web-search", "source", "From a web search (any search MCP tool)"),
+            ("source.notes", "source", "From user-provided notes or documents"),
+            ("source.document", "source", "From an uploaded or linked document"),
+            ("source.system", "source", "System-generated"),
+            ("source.mcp", "source", "From an MCP tool call"),
         ]
         for path, parent, desc in seed:
             await self.create_tag(path, desc, parent)
         logger.info("Seeded initial tag vocabulary [count=%s]", len(seed))
+
+    # ─────────────────────────────────────────────────────────────
+    # Clarification questions
+    # ─────────────────────────────────────────────────────────────
+
+    async def create_question(self, question: ClarificationQuestion) -> ClarificationQuestion:
+        async with self.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                INSERT INTO clarification_questions
+                    (id, user_id, question, context, source_memory_ids,
+                     priority, status, auto_answerable, mcp_tool_hint)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+                RETURNING *
+                """,
+                question.id, question.user_id, question.question, question.context,
+                [str(x) for x in question.source_memory_ids],
+                question.priority.value, question.status.value,
+                question.auto_answerable, question.mcp_tool_hint,
+            )
+        if row is None:
+            raise RuntimeError("create_question returned no row")
+        return _row_to_question(row)
+
+    async def get_pending_questions(self, user_id: str) -> list[ClarificationQuestion]:
+        async with self.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT * FROM clarification_questions "
+                "WHERE user_id=$1 AND status='pending' "
+                "ORDER BY priority ASC, created_at ASC",
+                user_id,
+            )
+        return [_row_to_question(r) for r in rows]
+
+    async def count_pending_questions(self, user_id: str) -> int:
+        async with self.acquire() as conn:
+            val = await conn.fetchval(
+                "SELECT COUNT(*) FROM clarification_questions WHERE user_id=$1 AND status='pending'",
+                user_id,
+            )
+        return int(val or 0)
+
+    async def answer_question(self, question_id: UUID, answer: str) -> None:
+        async with self.acquire() as conn:
+            await conn.execute(
+                "UPDATE clarification_questions SET status='answered', "
+                "answer=$1, answered_at=NOW(), updated_at=NOW() WHERE id=$2",
+                answer, question_id,
+            )
+
+    async def dismiss_question(self, question_id: UUID) -> None:
+        async with self.acquire() as conn:
+            await conn.execute(
+                "UPDATE clarification_questions SET status='dismissed', "
+                "updated_at=NOW() WHERE id=$2 AND priority != 'critical'",
+                question_id,
+            )
+
+    async def mark_question_presented(self, question_id: UUID) -> None:
+        async with self.acquire() as conn:
+            await conn.execute(
+                "UPDATE clarification_questions SET presented_to_user=TRUE, "
+                "presented_at=NOW(), updated_at=NOW() WHERE id=$1",
+                question_id,
+            )
+
+    async def update_question_status(
+        self,
+        question_id: UUID,
+        status: QuestionStatus,
+        answer: Optional[str] = None,
+    ) -> None:
+        async with self.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE clarification_questions SET
+                    status = $2,
+                    answer = COALESCE($3, answer),
+                    answered_at = CASE WHEN $2 IN ('answered', 'auto_answered') THEN NOW() ELSE answered_at END,
+                    updated_at = NOW()
+                WHERE id = $1
+                """,
+                question_id, status.value, answer,
+            )
 
     # ─────────────────────────────────────────────────────────────
     # Job queue (SKIP LOCKED)
@@ -601,7 +831,6 @@ class PostgresStore:
                     callback()
                 await conn.add_listener(channel, _listener)
                 logger.debug("Listening for Postgres notifications [channel=%s]", channel)
-                # Keep the connection alive
                 while True:
                     await asyncio.sleep(30)
                     await conn.execute("SELECT 1")  # keepalive
@@ -693,6 +922,7 @@ class PostgresStore:
     async def prune_deprecated_tags(self) -> int:
         """
         Delete deprecated leaf tag nodes that have 0 memories and no active children.
+        Protected subtrees (source.*, context.system.*) are never pruned.
         Returns the number of tags removed.
         """
         async with self.acquire() as conn:
@@ -701,6 +931,8 @@ class PostgresStore:
                 DELETE FROM tag_nodes
                 WHERE is_deprecated = TRUE
                   AND memory_count = 0
+                  AND path NOT LIKE 'source%'
+                  AND path NOT LIKE 'context.system%'
                   AND path NOT IN (
                       SELECT DISTINCT parent_path FROM tag_nodes
                       WHERE parent_path IS NOT NULL AND is_deprecated = FALSE
@@ -732,3 +964,10 @@ def _row_to_job(row: asyncpg.Record) -> IngestionJob:
     d: dict[str, Any] = {k: v for k, v in row.items()}
     d["payload"] = json.loads(d["payload"]) if d.get("payload") else {}
     return IngestionJob(**d)
+
+
+def _row_to_question(row: asyncpg.Record) -> ClarificationQuestion:
+    d: dict[str, Any] = {k: v for k, v in row.items()}
+    source_ids: list[str] = d.get("source_memory_ids") or []
+    d["source_memory_ids"] = [UUID(x) for x in source_ids]
+    return ClarificationQuestion(**d)

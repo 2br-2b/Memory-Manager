@@ -5,24 +5,30 @@ Pipeline: log → entropy filter → queue → [extract → tag → contradict �
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 from datetime import datetime, timezone
-from typing import Any, Literal, Optional, cast
+from typing import Any, Optional, cast
 from uuid import UUID
 
 from memoryweave.config import IngestionSettings
-from memoryweave.llm.pipeline import PipelineLLMProvider
+from memoryweave.llm.base import LLMProvider
 from memoryweave.models import (
     EpisodicEntry,
+    EpistemologicalStatus,
     IngestionJob,
     IngestTurnRequest,
+    MemoryCategory,
     MemoryRecord,
+    MemoryScope,
+    MemoryType,
+    SourceType,
 )
 from memoryweave.processing.embedding import EmbeddingProvider
 from memoryweave.processing.prompts import (
     contradiction_user,
     extraction_system,
-    EXTRACTION_USER,
+    extraction_user,
     CONTRADICTION_SYSTEM,
     format_tag_tree_for_prompt,
     TAG_SYSTEM,
@@ -73,13 +79,23 @@ def _extract_contradiction_list(raw: Any) -> list[dict[str, Any]]:
     return result
 
 
+def _coerce_enum(raw: Any, enum_cls: type, default: Any) -> Any:
+    """Coerce a raw LLM string value to an enum, returning default on failure."""
+    if raw is None:
+        return default
+    try:
+        return enum_cls(str(raw))
+    except ValueError:
+        return default
+
+
 class IngestionService:
     def __init__(
         self,
         settings: IngestionSettings,
         postgres: PostgresStore,
         qdrant: QdrantStore,
-        llm: PipelineLLMProvider,
+        llm: LLMProvider,
         embedder: EmbeddingProvider,
         sparse_encoder: BM25SparseEncoder,
         tag_cache: TagCache,
@@ -97,22 +113,46 @@ class IngestionService:
         Stage 1: Log the turn synchronously. Enqueue for async processing.
         Returns immediately with a job ID.
         """
+        # Ensure user record exists (upserts on first call)
+        await self.postgres.upsert_user(request.user_id)
+
         timestamp = request.timestamp or datetime.now(timezone.utc)
+
+        # Auto-increment turn_index if not provided
+        turn_index = request.turn_index
+        if turn_index is None:
+            turn_index = await self.postgres.get_next_turn_index(
+                request.user_id, request.session_id
+            )
+
+        content_bytes = request.content.encode("utf-8")
+        content_hash = hashlib.sha256(content_bytes).hexdigest()
+        storage_bytes = len(content_bytes)
+
         score = entropy_score(request.content)
         worth_processing = score >= self.settings.entropy_threshold
 
         entry = EpisodicEntry(
             user_id=request.user_id,
             session_id=request.session_id,
-            turn_index=request.turn_index,
+            turn_index=turn_index,
             role=request.role,
             content=request.content,
             timestamp=timestamp,
             entropy_score=score,
             importance_flag=worth_processing,
             processed=False,
+            content_hash=content_hash,
+            storage_bytes=storage_bytes,
         )
         await self.postgres.log_episodic_turn(entry)
+
+        # Always increment turn and byte counters (even on hash dedup)
+        await self.postgres.increment_user_stats(
+            request.user_id,
+            turns=1,
+            bytes_ingested=storage_bytes,
+        )
 
         job = IngestionJob(
             user_id=request.user_id,
@@ -121,7 +161,7 @@ class IngestionService:
                 "episodic_entry_id": str(entry.id),
                 "user_id": request.user_id,
                 "session_id": request.session_id,
-                "turn_index": request.turn_index,
+                "turn_index": turn_index,
                 "role": request.role,
                 "content": request.content,
                 "timestamp": timestamp.isoformat(),
@@ -135,10 +175,9 @@ class IngestionService:
             await self.postgres.enqueue_job(job)
             logger.debug(
                 "Turn enqueued [user_id=%s session_id=%s turn_index=%s entropy=%.2f]",
-                request.user_id, request.session_id, request.turn_index, score,
+                request.user_id, request.session_id, turn_index, score,
             )
         else:
-            # Mark job as done immediately — below entropy threshold
             job.status = "done"
             job.completed_at = datetime.now(timezone.utc)
             await self.postgres.enqueue_job(job)
@@ -161,7 +200,6 @@ class IngestionService:
         session_id = payload.get("session_id")
         turn_index = payload.get("turn_index")
 
-        # Dedup check
         async with self.postgres.advisory_lock(
             f"{user_id}:{session_id}:{turn_index}"
         ) as acquired:
@@ -190,27 +228,38 @@ class IngestionService:
         role = payload["role"]
         timestamp = datetime.fromisoformat(payload["timestamp"])
         episodic_log_id = UUID(payload["episodic_entry_id"])
+        session_id: Optional[str] = payload.get("session_id")
+        turn_index: Optional[int] = payload.get("turn_index")
         job_id = str(job.id)
+
+        # Fetch prior turns for coreference resolution (up to 3)
+        prior_turns: list[dict[str, str]] = []
+        if session_id is not None and turn_index is not None:
+            try:
+                prior_turns = await self.postgres.get_recent_turns(
+                    user_id, session_id, before_index=turn_index, limit=3
+                )
+            except Exception as e:
+                logger.debug("Could not fetch prior turns [error=%s]", e)
 
         # ── Stage 2: Extract facts ──────────────────────────────
         try:
             extracted = await self.llm.complete_json(
                 system=extraction_system(timestamp),
-                user=EXTRACTION_USER.format(role=role, content=content),
+                user=extraction_user(role, content, prior_turns or None),
                 max_tokens=1500,
                 job_id=job_id,
             )
         except Exception as e:
             logger.warning("Extraction failed, storing as episodic [error=%s]", e)
-            # Fall back: store raw turn as episodic memory
             await self._store_memory(
                 user_id=user_id,
                 content=content,
-                memory_type="episodic",
+                memory_type=MemoryType.EPISODIC,
                 importance=0.3,
                 t_valid_start=timestamp,
                 episodic_log_id=episodic_log_id,
-                session_id=job.session_id,
+                session_id=session_id,
             )
             return 1
 
@@ -224,7 +273,7 @@ class IngestionService:
                     fact=fact,
                     timestamp=timestamp,
                     episodic_log_id=episodic_log_id,
-                    session_id=job.session_id,
+                    session_id=session_id,
                     source_text=content,
                     job_id=job_id,
                 )
@@ -233,18 +282,20 @@ class IngestionService:
             except Exception as e:
                 logger.warning("Fact processing failed [error=%s fact=%s]", e, str(fact)[:100])
 
-        # If nothing was extractable, store raw as episodic
         if not facts_stored and not extracted_facts:
             await self._store_memory(
                 user_id=user_id,
                 content=content,
-                memory_type="episodic",
+                memory_type=MemoryType.EPISODIC,
                 importance=0.3,
                 t_valid_start=timestamp,
                 episodic_log_id=episodic_log_id,
-                session_id=job.session_id,
+                session_id=session_id,
             )
             facts_stored = 1
+
+        if facts_stored:
+            await self.postgres.increment_user_stats(user_id, memories=facts_stored)
 
         return facts_stored
 
@@ -262,7 +313,28 @@ class IngestionService:
         raw_importance = fact.get("importance", 5)
         importance = min(1.0, (raw_importance if isinstance(raw_importance, (int, float)) else 5) / 10.0)
         contradicts_hint: Any = fact.get("contradicts_hint")
-        memory_type = "semantic"
+
+        # Parse new classification fields from LLM
+        pinned: bool = bool(fact.get("pinned", False))
+        ep_status = _coerce_enum(
+            fact.get("epistemological_status"),
+            EpistemologicalStatus,
+            EpistemologicalStatus.FACT,
+        )
+        mem_category = _coerce_enum(
+            fact.get("memory_category"),
+            MemoryCategory,
+            MemoryCategory.UNCATEGORIZED,
+        )
+        scope = _coerce_enum(
+            fact.get("scope"),
+            MemoryScope,
+            MemoryScope.GLOBAL,
+        )
+
+        # Boost importance for pinned/identity memories
+        if pinned and importance < 0.8:
+            importance = 0.8
 
         try:
             raw_valid_start = fact.get("t_valid_start")
@@ -284,7 +356,7 @@ class IngestionService:
         tags, tag_confidence = await self._assign_tags(
             user_id=user_id,
             content=statement,
-            memory_type=memory_type,
+            memory_type=MemoryType.SEMANTIC.value,
             job_id=job_id,
         )
 
@@ -292,8 +364,12 @@ class IngestionService:
         await self._store_memory(
             user_id=user_id,
             content=statement,
-            memory_type=memory_type,
+            memory_type=MemoryType.SEMANTIC,
             importance=importance,
+            pinned=pinned,
+            epistemological_status=ep_status,
+            memory_category=mem_category,
+            scope=scope,
             t_valid_start=t_valid_start,
             episodic_log_id=episodic_log_id,
             session_id=session_id,
@@ -400,11 +476,14 @@ class IngestionService:
                         new_tags.append(_any_to_dict(nt))
 
             # Create any new tags the LLM proposed
+            # Never create tags under protected subtrees
             for new_tag in new_tags:
                 if "path" not in new_tag:
                     continue
                 path: str = str(new_tag["path"])
-                # Validate depth and parent exists
+                if path.startswith("source.") or path.startswith("context.system."):
+                    logger.debug("Skipping protected subtree tag proposal [path=%s]", path)
+                    continue
                 parts: list[str] = path.split(".")
                 if len(parts) > 5:
                     continue
@@ -427,7 +506,7 @@ class IngestionService:
         self,
         user_id: str,
         content: str,
-        memory_type: Literal["episodic", "semantic", "reflection"],
+        memory_type: MemoryType,
         importance: float,
         t_valid_start: datetime,
         episodic_log_id: Optional[UUID] = None,
@@ -437,6 +516,13 @@ class IngestionService:
         tag_confidence: Optional[dict[str, float]] = None,
         contradicts: Optional[list[UUID]] = None,
         contradiction_checked: bool = False,
+        pinned: bool = False,
+        epistemological_status: EpistemologicalStatus = EpistemologicalStatus.FACT,
+        memory_category: MemoryCategory = MemoryCategory.UNCATEGORIZED,
+        scope: MemoryScope = MemoryScope.GLOBAL,
+        source_type: SourceType = SourceType.CONVERSATION,
+        source_mcp_tool: Optional[str] = None,
+        source_document_id: Optional[str] = None,
     ) -> MemoryRecord:
         keywords = self.sparse_encoder.extract_keywords(content)
 
@@ -449,8 +535,15 @@ class IngestionService:
             keywords=keywords,
             tags=tags or [],
             tag_confidence=tag_confidence or {},
+            epistemological_status=epistemological_status,
+            memory_category=memory_category,
+            scope=scope,
+            source_type=source_type,
+            source_mcp_tool=source_mcp_tool,
+            source_document_id=source_document_id,
             t_valid_start=t_valid_start,
             importance=importance,
+            pinned=pinned,
             source_text=source_text,
             contradicts=contradicts or [],
             contradiction_checked=contradiction_checked,
@@ -471,5 +564,3 @@ class IngestionService:
             logger.warning("Qdrant upsert failed, will resync [error=%s]", e)
 
         return memory
-
-

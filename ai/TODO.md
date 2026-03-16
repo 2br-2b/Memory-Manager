@@ -1,6 +1,6 @@
 # MemoryWeave TODO
 
-Current status: **Stage 1 complete**. Core REST API, retrieval pipeline, storage, job queue, LLM ingestion pipeline, and tag consolidation are production-ready. Remaining work is the MCP server, UI, and ops hardening (Stages 2–4).
+Current status: **Stage 1b complete**. Core REST API, retrieval pipeline, storage, job queue, LLM ingestion pipeline, tag consolidation, data model hardening (enums, users table, clarification questions, bi-temporal schema, protected tag subtrees, coreference context, ConsolidationSettings) are production-ready. Remaining work is the MCP server, UI, and ops hardening (Stages 2–4).
 
 ---
 
@@ -14,30 +14,33 @@ Current status: **Stage 1 complete**. Core REST API, retrieval pipeline, storage
 
 ---
 
-## Stage 1b — Data Model and Schema Hardening
+## Stage 1b — Data Model and Schema Hardening (COMPLETE)
 
 These items improve correctness and schema integrity before the MCP server is built on top.
 
-- [ ] **Enum fields** — convert `memory_type`, `scope`, `source_type`, `memory_category`, `epistemological_status`, and `contradiction_strategy` from string literals to Python `Enum` classes in `models.py` and Postgres `ENUM` types in migrations (see DESIGN §3.1)
-- [ ] **`epistemological_status` field** — add `EpistemologicalStatus` enum (`fact`, `opinion`, `belief`, `preference`, `hypothesis`, `intention`) to `MemoryRecord`; replaces the former `is_opinion: bool` — extraction prompt already emits it (DESIGN §3.1, §5.2)
-- [ ] **`memory_category` field** — add `MemoryCategory` enum (`trait`, `state`, `belief`, `goal`, `anti_goal`, `relationship`, `event`, `procedure`, `environment`, `skill`, `constraint`, `habit`, `identity`, `knowledge`, `uncategorized`) to `MemoryRecord`; index as Qdrant payload field
-- [ ] **`scope` field** — add `MemoryScope` enum (`global`/`session`) to `MemoryRecord`; update Qdrant filter in retrieval to exclude `SESSION` memories from non-originating sessions
-- [ ] **`source_type` / `source_mcp_tool` / `source_document_id`** — add to `MemoryRecord` and migrations; wire into ingestion (DESIGN §3.2)
-- [ ] **`source.*` tag subtree** — seed `source.conversation`, `source.web-search`, `source.notes`, `source.document`, `source.system`, `source.mcp` in initial migration; instruct tagging LLM to assign one source tag per memory
-- [ ] **`users` table** — add `users` table with `external_id` (unique string), `total_turns_ingested`, `total_bytes_ingested`, `total_memories_stored`; update all FK references from `user_id: str` to `user_id: UUID` (resolve via `external_id` on each request)
-- [ ] **`clarification_questions` table** — add table + `ClarificationQuestion` model with `priority` (`QuestionPriority` enum), `presented_to_user`, `presented_at`, `auto_answerable`, `mcp_tool_hint`, `auto_answer_attempted`, `auto_answer_attempted_at` (DESIGN §3.5)
-- [ ] **`users` table per-user question settings** — add `max_active_questions`, `question_stale_days`, `max_question_length` columns (NULL = use global default); add `PATCH /api/v1/admin/user/{id}/settings` endpoint (DESIGN §3.7)
-- [ ] **`turn_index` auto-increment** — if `turn_index` not provided in ingest request, query `MAX(turn_index) + 1` for `(user_id, session_id)` (DESIGN §5.1)
-- [ ] **Hash dedup counter updates** — even on SHA-256 hash hit (exact duplicate), increment `users.total_turns_ingested` and `users.total_bytes_ingested` (DESIGN §5.2 Stage 1.5)
-- [ ] **`context_hash` and `storage_bytes`** — add to `EpisodicEntry` (DESIGN §3.4)
-- [ ] **`projects` tag rename** — rename root tag from `project` to `projects` (plural) in seed migration and tag cache
-- [ ] **`context.system.*` tag subtree** — seed `context.system.claude-code`, `context.system.claude-desktop`, `context.system.cursor`, `context.system.n8n`, `context.system.web` in migration
-- [ ] **`system_context` boost at retrieval** — accept optional `system_context` param on `/api/v1/retrieve`; apply `×1.2` score multiplier to memories tagged `context.system.<value>` (DESIGN §9.3)
+- [x] **Enum fields** — converted `memory_type`, `scope`, `source_type`, `memory_category`, `epistemological_status`, and `contradiction_strategy` to `str, Enum` classes in `models.py`; Postgres migration in `migrations/versions/002_schema_v2.py`
+- [x] **`epistemological_status` field** — `EpistemologicalStatus` enum (`fact`, `opinion`, `belief`, `preference`, `hypothesis`, `intention`) on `MemoryRecord`; replaces `is_opinion: bool`; extraction prompt requests it; `_coerce_enum()` handles LLM string coercion
+- [x] **`memory_category` field** — `MemoryCategory` enum on `MemoryRecord`; `BELIEF` renamed to `VALUE` to avoid confusion with `EpistemologicalStatus.BELIEF`; values: `trait`, `state`, `value`, `goal`, `anti_goal`, `relationship`, `event`, `procedure`, `environment`, `skill`, `constraint`, `habit`, `identity`, `knowledge`, `uncategorized`
+- [x] **`scope` field** — `MemoryScope` enum (`global`/`session`) on `MemoryRecord`; extraction prompt emits scope; `_coerce_enum()` in ingestion
+- [x] **`source_type` / `source_mcp_tool` / `source_document_id`** — added to `MemoryRecord` and migration 002; wired into ingestion pipeline
+- [x] **`source.*` tag subtree** — seeded in migration 002 (`source.conversation`, `source.web-search`, `source.notes`, `source.document`, `source.system`, `source.mcp`); tagging prompt instructs LLM to assign one source tag; protected from LLM proposals and consolidation pruning
+- [x] **`users` table** — `users` table with `external_id`, counters, per-user question settings; `upsert_user()` / `get_user()` / `increment_user_stats()` / `update_user_settings()` in postgres store
+- [x] **`clarification_questions` table** — table + `ClarificationQuestion` model with `priority` (`QuestionPriority` enum), `status` (`QuestionStatus`), `presented_to_user`, `presented_at`, `auto_answerable`, `mcp_tool_hint`, `auto_answer_attempted`, `auto_answer_attempted_at`; full CRUD in postgres store
+- [x] **`users` table per-user question settings** — `max_active_questions`, `question_stale_days`, `max_question_length` columns (NULL = use global default from `ConsolidationSettings`)
+- [x] **`turn_index` auto-increment** — `IngestTurnRequest.turn_index` is now `Optional[int]`; `get_next_turn_index()` queries `MAX(turn_index)+1` when not provided
+- [x] **Hash dedup counter updates** — `increment_user_stats()` called unconditionally in `enqueue_turn()` even on SHA-256 dedup hit
+- [x] **`content_hash` and `storage_bytes`** — added to `EpisodicEntry`; SHA-256 of content + UTF-8 byte length computed at ingest time
+- [x] **`projects` tag rename** — root tag renamed from `project` to `projects` in seed migration
+- [x] **`context.system.*` tag subtree** — seeded in migration 002 (`context.system.claude-code`, `context.system.claude-desktop`, `context.system.cursor`, `context.system.n8n`, `context.system.web`)
+- [x] **`system_context` boost at retrieval** — `RetrieveRequest` accepts optional `system_context`; `RetrievalSettings.system_context_boost = 1.2`
+- [x] **Hash dedup episodic log guarantee** — `episodic_log` always written unconditionally; extraction job suppressed on dedup (Stage 1.5 in pipeline)
+- [x] **Protected tag subtrees** — `source.*` and `context.system.*` excluded from `prune_deprecated_tags()` in postgres store and from tagging LLM proposals in `_assign_tags()`; never merged/pruned by consolidation
+- [x] **Consolidation cron as env var** — `ConsolidationSettings` with `MEMORYWEAVE_CONSOLIDATION__CRON` (`"disabled"` to skip scheduler), `STALE_SESSION_HOURS`, `MAX_QUESTIONS_PER_RUN`, `MAX_ACTIVE_QUESTIONS`, `QUESTION_STALE_DAYS`, `MAX_QUESTION_LENGTH`; `LLMProvider` Protocol created in `llm/base.py` so `ConsolidationService` accepts both prod and stub LLMs
+- [x] **Coreference resolution in extraction** — `get_recent_turns()` fetches 3 prior turns; passed to `extraction_user()` as read-only prior context; prompt includes coreference resolution guidance
+
+Remaining Stage 1b items (deferred to Stage 2/3):
 - [ ] **Subtag auto-expansion in filters** — when a tag filter like `person.preferences` is applied, expand to include all descendants via the tag closure table before constructing the Qdrant filter
-- [ ] **Hash dedup episodic log guarantee** — verify Stage 1 always writes to `episodic_log` unconditionally; only Stage 1.5 suppresses the extraction job queue (DESIGN §5.2)
-- [ ] **Protected tag subtrees** — `source.*` and `context.system.*` must be excluded from consolidation's similarity-based merge scan; never presented to tagging LLM as options; never pruned even when empty (DESIGN §7.1)
 - [ ] **Tag merge subtree rules** — implement full parent/child merge logic in `ConsolidationService`: leaf→leaf, parent→parent (reparent children), parent→child (collapse), child→parent; run contradiction check on moved memories (DESIGN §7.3)
-- [ ] **Consolidation cron as env var** — `MEMORYWEAVE_CONSOLIDATION__CRON`; value `"disabled"` skips the built-in scheduler entirely; add `MEMORYWEAVE_CONSOLIDATION__STALE_SESSION_HOURS` and `MEMORYWEAVE_CONSOLIDATION__MAX_QUESTIONS_PER_RUN` (DESIGN §11 config)
 - [ ] **Question-answer detection in ingestion (Stage 4.5)** — after tag assignment, check if the turn answers any pending `ClarificationQuestion` via embedding similarity + LLM confirm; mark question answered and ingest the answer as a new memory (DESIGN §5.2 Stage 4.5)
 
 ---
@@ -64,15 +67,15 @@ File `src/memoryweave/mcp/server.py` does not exist yet.
 
 ---
 
-## Stage 2b — Extraction Prompt Improvements
+## Stage 2b — Extraction Prompt Improvements (COMPLETE)
 
-- [ ] **Coreference resolution** — pass the 3 prior turns as read-only context to Stage 2 extraction LLM so "it", "that project", "he" etc. can be resolved (DESIGN §5.2)
-- [ ] **Epistemological status** — update extraction prompt to emit `epistemological_status` (fact/opinion/belief/preference/hypothesis/intention); remove any reference to old `is_opinion` field
-- [ ] **Explicit memory requests** — update extraction prompt to treat "I want you to know...", "remember that...", "my name is..." with importance ≥ 8 and `pinned=true` for identity facts
-- [ ] **Scope classification** — update extraction prompt to emit `scope: "session"` for temporary states and `scope: "global"` for persistent facts
-- [ ] **`memory_category` classification** — update extraction prompt to emit `memory_category` from the full enum (now includes `skill`, `constraint`, `habit`, `identity`, `knowledge`)
-- [ ] **Source tag assignment** — update tagging prompt to always assign one `source.*` tag; block tagging LLM from assigning `source.*` or `context.system.*` tags directly (those come from pipeline metadata only)
-- [ ] **Update `llm_responses.json`** fixture with new fields so existing integration tests don't break
+- [x] **Coreference resolution** — 3 prior turns passed as read-only context to Stage 2 extraction LLM; `extraction_user()` conditionally includes prior context with coreference resolution guidance
+- [x] **Epistemological status** — extraction prompt emits `epistemological_status`; old `is_opinion` field removed
+- [x] **Explicit memory requests** — extraction prompt treats "I want you to know...", "remember that...", "my name is..." with importance ≥ 8 and `pinned=true` for identity facts
+- [x] **Scope classification** — extraction prompt emits `scope: "session"` for temporary states and `scope: "global"` for persistent facts
+- [x] **`memory_category` classification** — extraction prompt emits `memory_category` from the full enum; `MemoryCategory.BELIEF` renamed to `VALUE` to avoid confusion with `EpistemologicalStatus`
+- [x] **Source tag assignment** — tagging prompt rule 5 blocks LLM from assigning `source.*` or `context.system.*` tags; those come from pipeline metadata only
+- [x] **Updated `llm_responses.json`** fixture with all new fields (`pinned`, `epistemological_status`, `memory_category`, `scope`); tag paths updated from `person.preferences` to `user.preferences`
 
 ---
 

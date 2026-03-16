@@ -6,7 +6,7 @@ Keeping prompts in one module makes them easy to audit, version, and tune.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Optional
 
 
 # ─────────────────────────────────────────────────────────────
@@ -18,8 +18,11 @@ EXTRACTION_SYSTEM = """You are a memory extraction assistant. Extract discrete, 
 Each extracted fact must:
 - Be a single statement that is true independently of context
 - Resolve all pronouns to their full referents (not "he" but the person's name)
+- Use the prior context turns to resolve coreferences like "it", "that project", "he", "she"
 - Anchor relative time expressions to absolute dates where possible (today = {today})
-- Be classifiable as one of: preference, fact, event, relationship, belief
+
+For "I want you to know...", "remember that...", "my name is..." → set importance >= 8 and pinned=true for identity facts.
+For opinions, beliefs, preferences → set epistemological_status accordingly (not "fact").
 
 Return a JSON array of objects. Return [] if no persistent facts are worth storing.
 Do not include conversational filler, greetings, or temporary states.
@@ -28,21 +31,56 @@ Required format:
 [
   {{
     "statement": "...",
-    "type": "preference|fact|event|relationship|belief",
     "t_valid_start": "ISO-8601 date or null",
     "importance": 1-10,
+    "pinned": true/false,
+    "epistemological_status": "fact|opinion|belief|preference|hypothesis|intention",
+    "memory_category": "trait|state|value|goal|anti_goal|relationship|event|procedure|environment|skill|constraint|habit|identity|knowledge|uncategorized",
+    "scope": "global|session",
     "contradicts_hint": "short phrase describing what this might contradict, or null"
   }}
-]"""
+]
 
-EXTRACTION_USER = """Extract facts from this conversation turn:
-
-Role: {role}
-Content: {content}"""
+Guidelines:
+- scope "session" for temporary states (e.g. "I'm debugging a crash right now"), "global" for persistent facts
+- memory_category "identity" for name/age/location; "trait" for personality; "value" for worldview beliefs
+- epistemological_status "fact" for verifiable statements; "opinion" for subjective assessments; "preference" for likes/dislikes
+- pinned=true only for identity-level facts (name, profession) or when user explicitly requests it
+"""
 
 
 def extraction_system(today: datetime) -> str:
     return EXTRACTION_SYSTEM.format(today=today.strftime("%Y-%m-%d"))
+
+
+_EXTRACTION_USER_NO_CONTEXT = """Extract facts from this conversation turn:
+
+Role: {role}
+Content: {content}"""
+
+_EXTRACTION_USER_WITH_CONTEXT = """Extract facts from this conversation turn.
+
+Prior context (read-only — for resolving coreferences like "it", "that project", "he"):
+{prior_context}
+
+Current turn:
+Role: {role}
+Content: {content}"""
+
+
+def extraction_user(
+    role: str,
+    content: str,
+    prior_turns: Optional[list[dict[str, str]]] = None,
+) -> str:
+    if prior_turns:
+        lines = [f"{t['role'].capitalize()}: {t['content']}" for t in prior_turns]
+        return _EXTRACTION_USER_WITH_CONTEXT.format(
+            prior_context="\n".join(lines),
+            role=role,
+            content=content,
+        )
+    return _EXTRACTION_USER_NO_CONTEXT.format(role=role, content=content)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -92,9 +130,10 @@ Rules:
 1. Prefer existing tags. Use the most specific applicable tag.
 2. You MAY create new leaf tags under existing parents when nothing fits.
    New tags must: be lowercase-hyphenated, follow existing naming conventions.
-   You may NOT create new root-level categories (e.g. you cannot add "health" if it doesn't exist).
+   You may NOT create new root-level categories.
 3. Assign 2-5 tags. Include at least one broad category and one specific tag.
 4. Return full dot-notation paths.
+5. NEVER assign tags under source.* or context.system.* — those are system-managed.
 
 Return JSON only:
 {{

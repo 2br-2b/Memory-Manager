@@ -9,21 +9,34 @@ Run with: INTEGRATION_TESTS=1 pytest tests/integration/
 from __future__ import annotations
 
 import os
+import uuid
+from typing import TYPE_CHECKING, AsyncGenerator
+
 import pytest
 import pytest_asyncio
-from unittest.mock import AsyncMock, MagicMock
+
+if TYPE_CHECKING:
+    from memoryweave.config import Settings
+    from memoryweave.processing.sparse import BM25SparseEncoder
+    from memoryweave.services.ingestion import IngestionService
+    from memoryweave.services.retrieval import RetrievalService
+    from memoryweave.storage.postgres import PostgresStore
+    from memoryweave.storage.qdrant import QdrantStore
+    from memoryweave.storage.tag_cache import TagCache
+    from tests.fixtures.stub_llm import StubLLMProvider
+
 
 # ─────────────────────────────────────────────────────────────
 # Markers
 # ─────────────────────────────────────────────────────────────
 
-def pytest_configure(config):
+def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "markers", "integration: marks tests requiring live Postgres + Qdrant"
     )
 
 
-def pytest_collection_modifyitems(config, items):
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     if not os.environ.get("INTEGRATION_TESTS"):
         skip = pytest.mark.skip(reason="Set INTEGRATION_TESTS=1 to run")
         for item in items:
@@ -36,21 +49,20 @@ def pytest_collection_modifyitems(config, items):
 # ─────────────────────────────────────────────────────────────
 
 @pytest.fixture
-def stub_llm():
+def stub_llm() -> StubLLMProvider:
     from tests.fixtures.stub_llm import StubLLMProvider
     return StubLLMProvider()
 
 
 @pytest.fixture
-def bm25_encoder():
+def bm25_encoder() -> BM25SparseEncoder:
     from memoryweave.processing.sparse import BM25SparseEncoder
     return BM25SparseEncoder()
 
 
 @pytest.fixture
-def settings():
+def settings() -> Settings:
     from memoryweave.config import Settings
-    # Use all defaults — no env vars needed for unit tests
     return Settings()
 
 
@@ -59,7 +71,7 @@ def settings():
 # ─────────────────────────────────────────────────────────────
 
 @pytest_asyncio.fixture
-async def postgres(settings):
+async def postgres(settings: Settings) -> AsyncGenerator[PostgresStore, None]:
     from memoryweave.storage.postgres import PostgresStore
     store = PostgresStore(settings.storage.postgres)
     await store.connect()
@@ -68,7 +80,7 @@ async def postgres(settings):
 
 
 @pytest_asyncio.fixture
-async def qdrant(settings):
+async def qdrant(settings: Settings) -> AsyncGenerator[QdrantStore, None]:
     from memoryweave.processing.embedding import make_embedding_provider
     from memoryweave.storage.qdrant import QdrantStore
     embedder = make_embedding_provider(settings.embedding)
@@ -79,7 +91,7 @@ async def qdrant(settings):
 
 
 @pytest_asyncio.fixture
-async def tag_cache(postgres):
+async def tag_cache(postgres: PostgresStore) -> TagCache:
     from memoryweave.storage.tag_cache import TagCache
     cache = TagCache(ttl_seconds=5)
     cache.set_loader(postgres.load_full_tag_tree)
@@ -87,7 +99,13 @@ async def tag_cache(postgres):
 
 
 @pytest_asyncio.fixture
-async def ingestion_service(settings, postgres, qdrant, stub_llm, tag_cache):
+async def ingestion_service(
+    settings: Settings,
+    postgres: PostgresStore,
+    qdrant: QdrantStore,
+    stub_llm: StubLLMProvider,
+    tag_cache: TagCache,
+) -> IngestionService:
     from memoryweave.processing.embedding import make_embedding_provider
     from memoryweave.processing.sparse import BM25SparseEncoder
     from memoryweave.services.ingestion import IngestionService
@@ -107,7 +125,11 @@ async def ingestion_service(settings, postgres, qdrant, stub_llm, tag_cache):
 
 
 @pytest_asyncio.fixture
-async def retrieval_service(settings, postgres, qdrant):
+async def retrieval_service(
+    settings: Settings,
+    postgres: PostgresStore,
+    qdrant: QdrantStore,
+) -> RetrievalService:
     from memoryweave.processing.embedding import make_embedding_provider
     from memoryweave.processing.reranker import CrossEncoderReranker
     from memoryweave.processing.sparse import BM25SparseEncoder
@@ -129,7 +151,14 @@ async def retrieval_service(settings, postgres, qdrant):
 
 
 @pytest.fixture
-def test_user():
-    """A unique test user ID that is cleaned up after each test."""
-    import uuid
+def test_user() -> str:
+    """A unique test user ID. Call ensure_test_user() in integration tests to create it in DB."""
     return f"test_user_{uuid.uuid4().hex[:8]}"
+
+
+async def ensure_test_user(postgres: PostgresStore, user_id: str) -> None:
+    """
+    Create the test user in the DB via upsert. Call this in integration test
+    setup before any ingest/retrieve operations.
+    """
+    await postgres.upsert_user(user_id)

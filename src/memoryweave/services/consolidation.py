@@ -14,8 +14,8 @@ from __future__ import annotations
 import logging
 from typing import Any, cast
 
-from memoryweave.config import TagSettings
-from memoryweave.llm.pipeline import PipelineLLMProvider
+from memoryweave.config import ConsolidationSettings
+from memoryweave.llm.base import LLMProvider
 from memoryweave.models import TagNode
 from memoryweave.processing.prompts import (
     TAG_MERGE_SYSTEM,
@@ -37,14 +37,14 @@ class ConsolidationService:
     def __init__(
         self,
         postgres: PostgresStore,
-        llm: PipelineLLMProvider,
+        llm: LLMProvider,
         tag_cache: TagCache,
-        settings: TagSettings | None = None,
+        settings: ConsolidationSettings | None = None,
     ) -> None:
         self.postgres = postgres
         self.llm = llm
         self.tag_cache = tag_cache
-        self.settings = settings or TagSettings()
+        self.settings = settings or ConsolidationSettings()
 
     async def run(self, triggered_by: str = "manual") -> dict[str, Any]:
         """Run the full consolidation pipeline and return a summary dict."""

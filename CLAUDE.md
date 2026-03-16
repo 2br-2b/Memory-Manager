@@ -100,6 +100,7 @@ POST /api/v1/retrieve
 | `services/ingestion.py` | 5-stage ingestion pipeline |
 | `services/retrieval.py` | Retrieval + scoring pipeline |
 | `services/consolidation.py` | Tag merge/split/prune + reflection generation |
+| `llm/base.py` | `LLMProvider` Protocol (structural — satisfied by `PipelineLLMProvider` and `StubLLMProvider`) |
 | `llm/pipeline.py` | LiteLLM wrapper for the pipeline LLM |
 | `processing/prompts.py` | All LLM prompt templates |
 | `processing/sparse.py` | BM25 sparse encoder + entropy scoring |

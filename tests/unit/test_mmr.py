@@ -4,7 +4,7 @@ No external services needed.
 """
 import pytest
 from memoryweave.processing.reranker import apply_mmr, _jaccard_similarity
-from memoryweave.models import MemoryRecord, MemoryRecordWithScore
+from memoryweave.models import MemoryRecord, MemoryRecordWithScore, MemoryType
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -14,7 +14,7 @@ def make_scored(content: str, score: float) -> MemoryRecordWithScore:
         memory=MemoryRecord(
             id=uuid4(),
             user_id="test",
-            memory_type="semantic",
+            memory_type=MemoryType.SEMANTIC,
             content=content,
             t_valid_start=datetime.now(timezone.utc),
             qdrant_id=uuid4(),

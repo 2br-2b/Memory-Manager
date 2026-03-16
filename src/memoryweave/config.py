@@ -102,6 +102,7 @@ class RetrievalSettings(BaseSettings):
     rerank_by_default: bool = True
     mmr_enabled: bool = True               # MMR diversity reranking
     mmr_lambda: float = 0.7               # 1.0 = pure relevance, 0.0 = pure diversity
+    system_context_boost: float = 1.2     # Score multiplier for matching context.system.* tags
 
 
 class TagSettings(BaseSettings):
@@ -109,10 +110,26 @@ class TagSettings(BaseSettings):
 
     max_depth: int = 5
     cache_ttl_seconds: int = 60
+
+
+class ConsolidationSettings(BaseSettings):
+    """
+    Settings for the nightly consolidation job.
+
+    Set cron to "disabled" to skip the built-in scheduler entirely
+    (e.g. when driven by an external cron system or Kubernetes CronJob).
+    """
+    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_CONSOLIDATION__")
+
+    cron: str = "0 3 * * *"
     split_threshold: int = 150
     merge_similarity_threshold: float = 0.92
-    consolidation_cron: str = "0 3 * * *"
     reflection_importance_threshold: float = 150.0
+    stale_session_hours: int = 24
+    max_active_questions: int = 10
+    question_stale_days: int = 7
+    max_question_length: int = 500
+    max_questions_per_run: int = 20
 
 
 class AuthSettings(BaseSettings):
@@ -141,6 +158,7 @@ class Settings(BaseSettings):
     ingestion: IngestionSettings = Field(default_factory=IngestionSettings)
     retrieval: RetrievalSettings = Field(default_factory=RetrievalSettings)
     tags: TagSettings = Field(default_factory=TagSettings)
+    consolidation: ConsolidationSettings = Field(default_factory=ConsolidationSettings)
     auth: AuthSettings = Field(default_factory=AuthSettings)
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
 

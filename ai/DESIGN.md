@@ -1,7 +1,7 @@
 # MemoryWeave — System Design Specification
 
-**Version:** 0.4
-**Status:** Stage 1 complete, Stage 2 (MCP) in progress
+**Version:** 0.5
+**Status:** Stage 1b complete, Stage 2 (MCP) in progress
 **Target deployment:** Kubernetes (Helm) + Docker Compose (dev/test)
 
 ---
@@ -10,7 +10,7 @@
 
 MemoryWeave is a self-contained long-term memory service for LLM agents. It is built in stages:
 
-- **Stage 1 (complete):** Core storage + ingestion pipeline + retrieval + minimal FastAPI test interface
+- **Stage 1 + 1b (complete):** Core storage + ingestion pipeline + retrieval + data model hardening (enums, users table, clarification questions, bi-temporal schema, protected tag subtrees, coreference context) + minimal FastAPI test interface
 - **Stage 2 (next):** MCP server — any MCP-compatible host (Claude, N8n, OpenClaw, Cursor) connects without per-service integration work
 - **Stage 3 (planned):** Full management UI — graph view, tag editor, memory browser
 - **Stage 4 (planned):** Production hardening — Helm chart, HPA, consolidation CronJob, Prometheus
@@ -145,9 +145,15 @@ class ContradictionStrategy(str, Enum):
     KEEP_BOTH      = "keep_both"       # Both valid with different time windows
 
 class MemoryCategory(str, Enum):
+    """
+    Thematic category of the memory — orthogonal to EpistemologicalStatus.
+    EpistemologicalStatus answers "how certain?"; MemoryCategory answers "what kind of fact?".
+    Note: formerly had BELIEF = "belief" — renamed to VALUE to avoid confusion with
+    EpistemologicalStatus.BELIEF.
+    """
     TRAIT        = "trait"        # Stable personal attribute ("User is introverted")
     STATE        = "state"        # Temporary condition ("User is stressed this week")
-    BELIEF       = "belief"       # What the user thinks is true
+    VALUE        = "value"        # Worldview / deeply-held value ("User believes in open source")
     GOAL         = "goal"         # Active or latent objective
     ANTI_GOAL    = "anti_goal"    # What the user wants to avoid
     RELATIONSHIP = "relationship" # People and entities in the user's life
@@ -1712,8 +1718,6 @@ MEMORYWEAVE_RETRIEVAL__MMR_LAMBDA=0.7                    # 0=diversity, 1=releva
 # ── Tags ──────────────────────────────────────────────────────────────────────
 MEMORYWEAVE_TAGS__MAX_DEPTH=5
 MEMORYWEAVE_TAGS__CACHE_TTL_SECONDS=60
-MEMORYWEAVE_TAGS__SPLIT_THRESHOLD=150
-MEMORYWEAVE_TAGS__MERGE_SIMILARITY_THRESHOLD=0.92
 
 # ── Consolidation ─────────────────────────────────────────────────────────────
 # Standard cron expression for the nightly consolidation job.
@@ -1722,6 +1726,8 @@ MEMORYWEAVE_TAGS__MERGE_SIMILARITY_THRESHOLD=0.92
 # POST /api/v1/admin/consolidate on its own schedule.
 MEMORYWEAVE_CONSOLIDATION__CRON=0 3 * * *              # standard cron — 3 AM daily
 # MEMORYWEAVE_CONSOLIDATION__CRON=disabled             # set to "disabled" for external scheduling
+MEMORYWEAVE_CONSOLIDATION__SPLIT_THRESHOLD=150         # tag memory count before split is considered
+MEMORYWEAVE_CONSOLIDATION__MERGE_SIMILARITY_THRESHOLD=0.92
 MEMORYWEAVE_CONSOLIDATION__REFLECTION_IMPORTANCE_THRESHOLD=150
 MEMORYWEAVE_CONSOLIDATION__STALE_SESSION_HOURS=24      # expire SESSION-scoped memories after N hours
 MEMORYWEAVE_CONSOLIDATION__MAX_QUESTIONS_PER_RUN=20    # max new questions generated per consolidation run
@@ -1759,6 +1765,7 @@ memoryweave/
 │   │
 │   ├── llm/
 │   │   ├── __init__.py
+│   │   ├── base.py          LLMProvider Protocol (structural — satisfied by pipeline + stub)
 │   │   └── pipeline.py      PipelineLLMProvider (LiteLLM wrapper, JSON retry logic)
 │   │
 │   ├── processing/

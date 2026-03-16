@@ -3,48 +3,100 @@
     "I moved from New York to Boston last month": [
       {
         "statement": "The user moved from New York to Boston",
-        "type": "event",
         "t_valid_start": null,
         "importance": 7,
+        "pinned": false,
+        "epistemological_status": "fact",
+        "memory_category": "event",
+        "scope": "global",
         "contradicts_hint": "location or residence"
       }
     ],
     "I really enjoy hiking on weekends": [
       {
         "statement": "The user enjoys hiking on weekends",
-        "type": "preference",
         "t_valid_start": null,
         "importance": 5,
+        "pinned": false,
+        "epistemological_status": "preference",
+        "memory_category": "trait",
+        "scope": "global",
         "contradicts_hint": null
       }
     ],
     "My favorite color is blue": [
       {
         "statement": "The user's favorite color is blue",
-        "type": "preference",
         "t_valid_start": null,
         "importance": 3,
+        "pinned": false,
+        "epistemological_status": "preference",
+        "memory_category": "trait",
+        "scope": "global",
         "contradicts_hint": "favorite color"
       }
     ],
     "I live in New York": [
       {
         "statement": "The user lives in New York",
-        "type": "fact",
         "t_valid_start": null,
         "importance": 6,
+        "pinned": false,
+        "epistemological_status": "fact",
+        "memory_category": "state",
+        "scope": "global",
         "contradicts_hint": "location or residence"
       }
     ],
     "I now live in Boston": [
       {
         "statement": "The user now lives in Boston",
-        "type": "fact",
         "t_valid_start": null,
         "importance": 6,
+        "pinned": false,
+        "epistemological_status": "fact",
+        "memory_category": "state",
+        "scope": "global",
         "contradicts_hint": "location or residence"
       }
-    ]
+    ],
+    "My name is John": [
+      {
+        "statement": "The user's name is John",
+        "t_valid_start": null,
+        "importance": 9,
+        "pinned": true,
+        "epistemological_status": "fact",
+        "memory_category": "identity",
+        "scope": "global",
+        "contradicts_hint": "user name or identity"
+      }
+    ],
+    "I think pineapple on pizza is great": [
+      {
+        "statement": "The user thinks pineapple on pizza is great",
+        "t_valid_start": null,
+        "importance": 4,
+        "pinned": false,
+        "epistemological_status": "opinion",
+        "memory_category": "trait",
+        "scope": "global",
+        "contradicts_hint": null
+      }
+    ],
+    "I am a software engineer": [
+      {
+        "statement": "The user is a software engineer",
+        "t_valid_start": null,
+        "importance": 8,
+        "pinned": true,
+        "epistemological_status": "fact",
+        "memory_category": "identity",
+        "scope": "global",
+        "contradicts_hint": "occupation or profession"
+      }
+    ],
+    "default": []
   },
   "tag": {
     "default": {
@@ -62,17 +114,17 @@
       }
     },
     "The user enjoys hiking on weekends": {
-      "tags": ["person.preferences"],
+      "tags": ["user.preferences"],
       "new_tags": [
-        {"path": "person.preferences.outdoor-activities",
+        {"path": "user.preferences.outdoor-activities",
          "description": "Outdoor hobbies and sports"}
       ],
-      "confidence": {"person.preferences": 0.9}
+      "confidence": {"user.preferences": 0.9}
     },
     "The user's favorite color is blue": {
-      "tags": ["person.preferences"],
+      "tags": ["user.preferences"],
       "new_tags": [],
-      "confidence": {"person.preferences": 0.75}
+      "confidence": {"user.preferences": 0.75}
     },
     "The user lives in New York": {
       "tags": ["context.location.current"],
@@ -83,6 +135,16 @@
       "tags": ["context.location.current"],
       "new_tags": [],
       "confidence": {"context.location.current": 0.95}
+    },
+    "The user's name is John": {
+      "tags": ["user.identity"],
+      "new_tags": [],
+      "confidence": {"user.identity": 0.99}
+    },
+    "The user is a software engineer": {
+      "tags": ["user.identity"],
+      "new_tags": [],
+      "confidence": {"user.identity": 0.95}
     }
   },
   "contradict": {

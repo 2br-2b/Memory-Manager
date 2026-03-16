@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-FIXTURES_PATH = Path(__file__).parent.parent / "fixtures" / "llm_responses.json"
+FIXTURES_PATH = Path(__file__).parent / "llm_responses.json"
 
 
 class StubLLMProvider:
@@ -22,12 +22,18 @@ class StubLLMProvider:
       3. Fall back to returning empty list / empty dict
     """
 
-    def __init__(self):
-        self._fixtures = json.loads(FIXTURES_PATH.read_text())
-        self._calls: list[dict] = []  # Record of all calls for assertion
+    def __init__(self) -> None:
+        self._fixtures: dict[str, Any] = json.loads(FIXTURES_PATH.read_text())
+        self._calls: list[dict[str, Any]] = []
 
-    async def complete_json(self, system: str, user: str, max_tokens: int = 1000) -> Any:
-        self._calls.append({"system": system, "user": user})
+    async def complete_json(
+        self,
+        system: str,
+        user: str,
+        max_tokens: int = 1000,
+        job_id: str | None = None,
+    ) -> Any:
+        self._calls.append({"system": system, "user": user, "job_id": job_id})
 
         # Determine operation from system prompt keywords
         if "extraction" in system.lower() or "extract" in system.lower():
@@ -39,7 +45,7 @@ class StubLLMProvider:
         else:
             return []
 
-        bucket = self._fixtures.get(op, {})
+        bucket: dict[str, Any] = self._fixtures.get(op, {})
 
         # Try to find a matching fixture by looking for key phrases in user message
         for key, response in bucket.items():
@@ -48,14 +54,20 @@ class StubLLMProvider:
 
         return bucket.get("default", [] if op == "extract" else {"tags": [], "new_tags": [], "contradictions": []})
 
-    async def complete(self, system: str, user: str, max_tokens: int = 1000) -> str:
+    async def complete(
+        self,
+        system: str,
+        user: str,
+        max_tokens: int = 1000,
+        job_id: str | None = None,
+    ) -> str:
         return "ok"
 
     async def health_check(self) -> bool:
         return True
 
     @property
-    def calls(self) -> list[dict]:
+    def calls(self) -> list[dict[str, Any]]:
         return self._calls
 
     def reset_calls(self) -> None:
