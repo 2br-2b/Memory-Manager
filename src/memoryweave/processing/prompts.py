@@ -21,8 +21,8 @@ Each extracted fact must:
 - Use the prior context turns to resolve coreferences like "it", "that project", "he", "she"
 - Anchor relative time expressions to absolute dates where possible (today = {today})
 
-For "I want you to know...", "remember that...", "my name is..." → set importance >= 8 and pinned=true for identity facts.
-For opinions, beliefs, preferences → set epistemological_status accordingly (not "fact").
+For "I want you to know...", "remember that...", "my name is...", set importance >= 8 and pinned=true for identity facts.
+For opinions, beliefs, preferences, set epistemological_status accordingly (not "fact").
 
 Return a JSON array of objects. Return [] if no persistent facts are worth storing.
 Do not include conversational filler, greetings, or temporary states.
