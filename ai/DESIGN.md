@@ -885,6 +885,165 @@ The "call before responding" pattern cannot be enforced — the model decides wh
 - The ingestion pipeline runs asynchronously after every turn regardless, so even if the model forgets to call `memory_store`, the turn is still queued for extraction
 
 For guaranteed pre-response retrieval, some hosts support tool injection (automatically calling a tool and inserting its result before the first assistant turn). If your host supports this, configure it to call `memory_context` at session start.
+
+### 9b.5 Integration Patterns
+
+There are two fundamentally different ways an AI host can use MemoryWeave. Both are supported and both are valid — the right choice depends on what the host allows.
+
+---
+
+#### Pattern A — Middleware / Orchestration (reliable, host-controlled)
+
+The orchestration layer — not the AI — drives all memory calls. The AI never decides whether to remember or retrieve; it just receives pre-injected context and generates a response.
+
+```
+User message
+  │
+  ▼
+Orchestration layer
+  ├─ POST /api/v1/ingest/turn   (fire and forget — always)
+  ├─ POST /api/v1/retrieve      (get relevant context)
+  └─ Inject context into system prompt
+         │
+         ▼
+      LLM generates response
+         │
+         ▼
+Orchestration layer
+  └─ POST /api/v1/ingest/turn   (assistant turn, fire and forget)
+```
+
+**When to use:** N8n, LangChain, custom agent loops, any framework where you control the full request/response cycle.
+
+**Guarantee:** Every turn is ingested. Every response is grounded in retrieved memory. The model cannot skip steps.
+
+**REST endpoints used directly** — no MCP needed for this pattern.
+
+---
+
+#### Pattern B — MCP Native (model-driven, host-agnostic)
+
+The AI host spawns the MCP server and the model calls tools on its own judgment, guided by tool descriptions and system prompt instructions. Used by Claude Desktop, Claude Code, Cursor, and any other MCP-compatible host.
+
+```
+Session start
+  └─ Model calls memory_context(user_id)  →  pinned + recent facts injected
+
+During conversation
+  ├─ Model calls memory_retrieve(user_id, query)  →  relevant context before responding
+  └─ Model calls memory_store(user_id, content)   →  when user shares something notable
+
+Background (always, regardless of model behavior)
+  └─ remember_turn called per turn  →  full passive ingestion pipeline
+```
+
+**When to use:** Claude Desktop, Claude Code, Cursor, ChatGPT (when MCP support ships), any MCP host.
+
+**Reliability strategy:** Tool descriptions and system prompt framing do most of the work. `memory_context` at session start is the safety net — it guarantees high-importance facts are in context even if the model skips `memory_retrieve` calls.
+
+---
+
+#### The `remember_turn` tool
+
+This tool bridges both patterns. It ingests a raw conversation turn exactly like the REST `ingest/turn` endpoint — the pipeline LLM then decides what to extract, tag, and store. The model does not need to decide what is worth remembering; it just calls `remember_turn` with every user and assistant message.
+
+```json
+{
+  "name": "remember_turn",
+  "description": "Record a conversation turn for long-term memory extraction. Call this for every user message and every assistant response — the memory system handles filtering and extraction automatically. Do not pre-filter; let the system decide what is worth storing.",
+  "inputSchema": {
+    "required": ["user_id", "session_id", "turn_index", "role", "content"],
+    "properties": {
+      "user_id":    { "type": "string" },
+      "session_id": { "type": "string" },
+      "turn_index": { "type": "integer" },
+      "role":       { "type": "string", "enum": ["user", "assistant", "system"] },
+      "content":    { "type": "string" }
+    }
+  }
+}
+```
+
+The description is intentionally explicit: "call this for every turn" removes the model's discretion and makes it behave more like Pattern A even in an MCP context.
+
+---
+
+#### Tool description philosophy
+
+The reliability of Pattern B depends heavily on how tool descriptions are written. Principles applied throughout MemoryWeave's MCP tool definitions:
+
+- **State when, not just what.** "Call this before responding to any substantive question" is more reliable than "Retrieves memories."
+- **Remove discretion for routine calls.** `remember_turn` says "call this for every turn" rather than "call when something seems worth remembering." Discretion invites skipping.
+- **Align with the model's goal.** "You will give much better answers when you know the user's history" works better than "you must call this tool." Models follow instructions more consistently when framed as self-interest.
+- **Low-friction paths win.** `memory_context` (one call, formatted output ready for injection) gets used more reliably than `memory_retrieve` + manual formatting.
+
+---
+
+### 9b.6 Host-Specific Setup
+
+#### Claude Desktop / Claude Code
+
+Both use the same MCP config file. The MCP server runs as a subprocess over stdio.
+
+`~/.claude/claude_desktop_config.json` (Desktop) or project-level `.mcp.json` (Claude Code):
+```json
+{
+  "mcpServers": {
+    "memoryweave": {
+      "command": "python",
+      "args": ["-m", "memoryweave.mcp.server"],
+      "env": {
+        "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://mw:mwpassword@localhost:5433/memoryweave",
+        "MEMORYWEAVE_STORAGE__QDRANT__URL": "http://localhost:6333",
+        "MEMORYWEAVE_PIPELINE_LLM__MODEL": "ollama/llama3.1:8b",
+        "MEMORYWEAVE_EMBEDDING__BASE_URL": "http://localhost:11434/v1"
+      }
+    }
+  }
+}
+```
+
+Add the system prompt from §9b.3 to your Claude project instructions (Desktop) or `CLAUDE.md` (Claude Code).
+
+For Claude Code specifically: add `remember_turn` calls at the start and end of each agent turn in the CLAUDE.md instructions so memory is captured even during agentic tasks.
+
+#### Cursor
+
+Add to Cursor's MCP settings (`Cursor Settings → MCP`):
+```json
+{
+  "memoryweave": {
+    "command": "python",
+    "args": ["-m", "memoryweave.mcp.server"],
+    "env": {
+      "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://mw:mwpassword@localhost:5433/memoryweave",
+      "MEMORYWEAVE_STORAGE__QDRANT__URL": "http://localhost:6333"
+    }
+  }
+}
+```
+
+Add the system prompt from §9b.3 to `.cursorrules` or the Cursor system prompt field.
+
+#### N8n
+
+Use Pattern A (middleware) via N8n HTTP Request nodes — no MCP needed. Alternatively, when N8n's MCP node is available, point it at the MemoryWeave MCP server URL.
+
+Recommended N8n workflow structure:
+```
+Trigger (chat message)
+  → HTTP POST /api/v1/ingest/turn      (user turn — fire and forget via async node)
+  → HTTP POST /api/v1/retrieve         (get context)
+  → Set node (inject context_block into system prompt)
+  → LLM node (generate response)
+  → HTTP POST /api/v1/ingest/turn      (assistant turn — fire and forget)
+  → Return response to user
+```
+
+#### ChatGPT / OpenAI Assistants
+
+MCP support is not yet available in ChatGPT at time of writing. Use Pattern A via the REST API if orchestrating with the OpenAI API directly. Watch for MCP support announcements — when available, the setup will mirror Claude Desktop above.
+
 ---
 
 ## 10. Configuration
