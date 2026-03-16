@@ -95,21 +95,12 @@ CREATE INDEX IF NOT EXISTS idx_memory_category ON memory_records (user_id, memor
 -- Rename project → projects in tag seed data (data migration)
 -- ─────────────────────────────────────────────────────────────
 
--- Update closure table first (before renaming nodes, to avoid FK violations)
-UPDATE tag_closure SET ancestor_path = 'projects'    WHERE ancestor_path = 'project';
-UPDATE tag_closure SET descendant_path = 'projects'  WHERE descendant_path = 'project';
-UPDATE tag_closure SET ancestor_path = 'projects.status'    WHERE ancestor_path = 'project.status';
-UPDATE tag_closure SET descendant_path = 'projects.status'  WHERE descendant_path = 'project.status';
-UPDATE tag_closure SET ancestor_path = 'projects.goals'    WHERE ancestor_path = 'project.goals';
-UPDATE tag_closure SET descendant_path = 'projects.goals'  WHERE descendant_path = 'project.goals';
-UPDATE tag_closure SET ancestor_path = 'projects.technical'    WHERE ancestor_path = 'project.technical';
-UPDATE tag_closure SET descendant_path = 'projects.technical'  WHERE descendant_path = 'project.technical';
+-- Disable triggers on both tables first so FK checks don't fire
+-- while the data is temporarily inconsistent during the rename.
+ALTER TABLE tag_closure DISABLE TRIGGER ALL;
+ALTER TABLE tag_nodes DISABLE TRIGGER ALL;
 
--- Temporarily disable the FK from tag_nodes.parent_path → tag_nodes.path
--- (We're renaming in-place so we need to update the self-referencing rows)
-ALTER TABLE tag_nodes DISABLE TRIGGER trg_insert_tag_closure;
-ALTER TABLE tag_nodes DISABLE TRIGGER trg_notify_tag_updated;
-
+-- Rename the nodes first (tag_closure FKs reference tag_nodes.path)
 UPDATE tag_nodes SET
     path = REPLACE(path, 'project', 'projects'),
     label = CASE WHEN path = 'project' THEN 'projects' ELSE label END,
@@ -119,8 +110,18 @@ WHERE path LIKE 'project%';
 UPDATE tag_nodes SET deprecated_replaced_by = REPLACE(deprecated_replaced_by, 'project', 'projects')
 WHERE deprecated_replaced_by LIKE 'project%';
 
-ALTER TABLE tag_nodes ENABLE TRIGGER trg_insert_tag_closure;
-ALTER TABLE tag_nodes ENABLE TRIGGER trg_notify_tag_updated;
+-- Now update the closure table to match the renamed paths
+UPDATE tag_closure SET ancestor_path = 'projects'            WHERE ancestor_path = 'project';
+UPDATE tag_closure SET descendant_path = 'projects'          WHERE descendant_path = 'project';
+UPDATE tag_closure SET ancestor_path = 'projects.status'     WHERE ancestor_path = 'project.status';
+UPDATE tag_closure SET descendant_path = 'projects.status'   WHERE descendant_path = 'project.status';
+UPDATE tag_closure SET ancestor_path = 'projects.goals'      WHERE ancestor_path = 'project.goals';
+UPDATE tag_closure SET descendant_path = 'projects.goals'    WHERE descendant_path = 'project.goals';
+UPDATE tag_closure SET ancestor_path = 'projects.technical'  WHERE ancestor_path = 'project.technical';
+UPDATE tag_closure SET descendant_path = 'projects.technical' WHERE descendant_path = 'project.technical';
+
+ALTER TABLE tag_nodes ENABLE TRIGGER ALL;
+ALTER TABLE tag_closure ENABLE TRIGGER ALL;
 
 -- Update any memory records that reference the old project tag paths
 UPDATE memory_records SET
