@@ -1,7 +1,9 @@
 services:
 
   # ── MemoryWeave API ─────────────────────────────────────────
+  # Usage: docker compose --profile db --profile app up -d
   memoryweave:
+    profiles: [app]
     build:
       context: .
       dockerfile: Dockerfile
@@ -27,19 +29,21 @@ services:
     restart: unless-stopped
 
   # ── PostgreSQL ──────────────────────────────────────────────
+  # Usage: docker compose --profile db up -d
   postgres:
+    profiles: [db]
     image: postgres:18
     environment:
-      POSTGRES_USER: mw
-      POSTGRES_PASSWORD: mwpassword
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
       POSTGRES_DB: memoryweave
     ports:
-      - "5433:5432"           # non-standard host port avoids conflicts
+      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
       - ./deploy/postgres-init:/docker-entrypoint-initdb.d
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U mw -d memoryweave"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d memoryweave"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -47,6 +51,7 @@ services:
 
   # ── Qdrant ──────────────────────────────────────────────────
   qdrant:
+    profiles: [db]
     image: qdrant/qdrant:v1.17.0
     ports:
       - "6333:6333"

@@ -12,7 +12,7 @@ Examples:
 from __future__ import annotations
 
 from typing import Literal, Optional
-from pydantic import Field
+from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -122,9 +122,7 @@ class AuthSettings(BaseSettings):
     api_keys: list[str] = Field(default_factory=list)
 
 
-class LoggingSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_LOGGING__")
-
+class LoggingSettings(BaseModel):
     level: str = "INFO"
     format: Literal["json", "text"] = "text"
     trace_llm_calls: bool = False

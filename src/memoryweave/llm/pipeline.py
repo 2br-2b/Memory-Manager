@@ -35,7 +35,10 @@ logger = logging.getLogger(__name__)
 # Suppress LiteLLM's verbose logging unless trace mode is on
 litellm.suppress_debug_info = True
 
-_LOG_DIR = Path("logs") / "llm"
+# One folder per process startup — isolates log runs from each other
+_SESSION_DIR = (
+    Path("logs") / "llm" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+)
 
 
 def _write_llm_log(
@@ -44,20 +47,27 @@ def _write_llm_log(
     user: str,
     response: str,
     model: str,
+    job_id: str | None = None,
 ) -> None:
-    """Write a single LLM call to a timestamped JSON file in logs/llm/."""
-    _LOG_DIR.mkdir(parents=True, exist_ok=True)
+    """Write a single LLM call to a timestamped JSON file.
+
+    Files are grouped under logs/llm/<session>/<job_id>/ when a job_id is
+    provided, or logs/llm/<session>/ for ungrouped calls (e.g. health checks).
+    """
+    log_dir = _SESSION_DIR / job_id if job_id else _SESSION_DIR
+    log_dir.mkdir(parents=True, exist_ok=True)
     ts = datetime.now(timezone.utc)
-    filename = f"{ts.strftime('%Y%m%dT%H%M%S_%f')}_{call_type}.json"
+    filename = f"{ts.strftime('%H%M%S_%f')}_{call_type}.json"
     entry = {
         "timestamp": ts.isoformat(),
         "call_type": call_type,
+        "job_id": job_id,
         "model": model,
         "system": system,
         "user": user,
         "response": response,
     }
-    (_LOG_DIR / filename).write_text(json.dumps(entry, indent=2, ensure_ascii=False))
+    (log_dir / filename).write_text(json.dumps(entry, indent=2, ensure_ascii=False))
 
 
 async def _call_acompletion(**kwargs: Any) -> ModelResponse:
@@ -92,6 +102,7 @@ class PipelineLLMProvider:
         system: str,
         user: str,
         max_tokens: int = 1000,
+        job_id: str | None = None,
     ) -> str:
         """Raw completion — returns the assistant message content as a string."""
         response = await _call_acompletion(
@@ -105,7 +116,7 @@ class PipelineLLMProvider:
         content = response.choices[0].message.content
         result = content.strip() if content is not None else ""
         if self._trace:
-            _write_llm_log("complete", system, user, result, self.settings.model)
+            _write_llm_log("complete", system, user, result, self.settings.model, job_id)
         return result
 
     async def complete_json(
@@ -113,13 +124,14 @@ class PipelineLLMProvider:
         system: str,
         user: str,
         max_tokens: int = 1000,
+        job_id: str | None = None,
     ) -> Any:
         """
         Complete and parse JSON from the response.
         Strips markdown code fences if present.
         Retries once with an error-correction prompt if parsing fails.
         """
-        raw = await self.complete(system, user, max_tokens)
+        raw = await self.complete(system, user, max_tokens, job_id=job_id)
         parsed = _try_parse_json(raw)
         if parsed is not None:
             return parsed
@@ -130,7 +142,7 @@ class PipelineLLMProvider:
             f"Your previous response could not be parsed as JSON:\n\n{raw}\n\n"
             "Please respond with ONLY valid JSON, no markdown, no explanation."
         )
-        raw2 = await self.complete(system, correction, max_tokens)
+        raw2 = await self.complete(system, correction, max_tokens, job_id=job_id)
         parsed2 = _try_parse_json(raw2)
         if parsed2 is not None:
             return parsed2

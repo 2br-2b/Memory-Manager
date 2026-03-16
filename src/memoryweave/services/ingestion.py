@@ -190,6 +190,7 @@ class IngestionService:
         role = payload["role"]
         timestamp = datetime.fromisoformat(payload["timestamp"])
         episodic_log_id = UUID(payload["episodic_entry_id"])
+        job_id = str(job.id)
 
         # ── Stage 2: Extract facts ──────────────────────────────
         try:
@@ -197,6 +198,7 @@ class IngestionService:
                 system=extraction_system(timestamp),
                 user=EXTRACTION_USER.format(role=role, content=content),
                 max_tokens=1500,
+                job_id=job_id,
             )
         except Exception as e:
             logger.warning("Extraction failed, storing as episodic [error=%s]", e)
@@ -224,6 +226,7 @@ class IngestionService:
                     episodic_log_id=episodic_log_id,
                     session_id=job.session_id,
                     source_text=content,
+                    job_id=job_id,
                 )
                 if stored:
                     facts_stored += 1
@@ -253,6 +256,7 @@ class IngestionService:
         episodic_log_id: UUID,
         session_id: Optional[str],
         source_text: str,
+        job_id: str | None = None,
     ) -> bool:
         statement: str = str(fact["statement"])
         raw_importance = fact.get("importance", 5)
@@ -273,6 +277,7 @@ class IngestionService:
                 user_id=user_id,
                 new_statement=statement,
                 t_valid_start=t_valid_start,
+                job_id=job_id,
             )
 
         # ── Stage 4: Tag assignment ─────────────────────────────
@@ -280,6 +285,7 @@ class IngestionService:
             user_id=user_id,
             content=statement,
             memory_type=memory_type,
+            job_id=job_id,
         )
 
         # ── Stage 5: Store ──────────────────────────────────────
@@ -304,6 +310,7 @@ class IngestionService:
         user_id: str,
         new_statement: str,
         t_valid_start: datetime,
+        job_id: str | None = None,
     ) -> list[UUID]:
         """
         Retrieve similar existing memories and ask LLM if any are contradicted.
@@ -335,6 +342,7 @@ class IngestionService:
                 system=CONTRADICTION_SYSTEM,
                 user=contradiction_user(new_statement, existing),
                 max_tokens=500,
+                job_id=job_id,
             )
             contradiction_list: list[dict[str, Any]] = _extract_contradiction_list(raw_result)
             contradicted_ids: list[UUID] = []
@@ -360,6 +368,7 @@ class IngestionService:
         user_id: str,
         content: str,
         memory_type: str,
+        job_id: str | None = None,
     ) -> tuple[list[str], dict[str, float]]:
         """Ask LLM to assign tags from the current tag tree."""
         try:
@@ -370,6 +379,7 @@ class IngestionService:
                 system=TAG_SYSTEM,
                 user=tag_user(tag_tree_text, memory_type, content),
                 max_tokens=600,
+                job_id=job_id,
             )
             if not isinstance(raw_result, dict):
                 return [], {}

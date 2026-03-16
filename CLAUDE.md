@@ -20,7 +20,7 @@ The `ai/RESEARCH.md` and `ai/GLOSSARY.md` files are reference documents and do n
 uv sync
 
 # Run the service locally (dev)
-uv run uvicorn memoryweave.main:app --reload --host 0.0.0.0 --port 8000
+uv run uvicorn memoryweave.main:app --reload --reload-exclude "logs/*" --host 0.0.0.0 --port 8000
 
 # Unit tests (no external services required)
 uv run pytest tests/unit/ -v

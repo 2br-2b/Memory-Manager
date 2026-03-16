@@ -844,7 +844,7 @@ Claude Desktop config (`~/.claude/claude_desktop_config.json`):
       "command": "python",
       "args": ["-m", "memoryweave.mcp.server"],
       "env": {
-        "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://mw:mwpassword@localhost:5433/memoryweave",
+        "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://mw:mwpassword@localhost:5432/memoryweave",
         "MEMORYWEAVE_STORAGE__QDRANT__URL": "http://localhost:6333",
         "MEMORYWEAVE_PIPELINE_LLM__MODEL": "ollama/llama3.2:3b",
         "MEMORYWEAVE_EMBEDDING__BASE_URL": "http://localhost:11434/v1"
@@ -993,7 +993,7 @@ Both use the same MCP config file. The MCP server runs as a subprocess over stdi
       "command": "python",
       "args": ["-m", "memoryweave.mcp.server"],
       "env": {
-        "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://mw:mwpassword@localhost:5433/memoryweave",
+        "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://mw:mwpassword@localhost:5432/memoryweave",
         "MEMORYWEAVE_STORAGE__QDRANT__URL": "http://localhost:6333",
         "MEMORYWEAVE_PIPELINE_LLM__MODEL": "ollama/llama3.1:8b",
         "MEMORYWEAVE_EMBEDDING__BASE_URL": "http://localhost:11434/v1"
@@ -1016,7 +1016,7 @@ Add to Cursor's MCP settings (`Cursor Settings → MCP`):
     "command": "python",
     "args": ["-m", "memoryweave.mcp.server"],
     "env": {
-      "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://mw:mwpassword@localhost:5433/memoryweave",
+      "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://mw:mwpassword@localhost:5432/memoryweave",
       "MEMORYWEAVE_STORAGE__QDRANT__URL": "http://localhost:6333"
     }
   }
@@ -1324,7 +1324,7 @@ services:
       POSTGRES_PASSWORD: mwpassword
       POSTGRES_DB: memoryweave
     ports:
-      - "5433:5432"              # Non-standard host port avoids conflicts
+      - "5432:5432"              # Non-standard host port avoids conflicts
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./postgres-init:/docker-entrypoint-initdb.d

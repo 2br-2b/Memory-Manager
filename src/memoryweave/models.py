@@ -87,7 +87,7 @@ class EpisodicEntry(BaseModel):
 
 class TagNode(BaseModel):
     id: UUID = Field(default_factory=uuid4)
-    path: str                          # e.g. "person.preferences.food"
+    path: str                          # e.g. "user.preferences.food"
     label: str                         # e.g. "food"
     parent_path: Optional[str] = None
     description: str = ""
