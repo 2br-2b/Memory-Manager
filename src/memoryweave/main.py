@@ -111,7 +111,7 @@ async def lifespan(app: FastAPI):
     logger.info("Cross-encoder reranker loaded", model=settings.reranker.model)
 
     # ── Pipeline LLM ──────────────────────────────────────────
-    state.llm = PipelineLLMProvider(settings.pipeline_llm)
+    state.llm = PipelineLLMProvider(settings.pipeline_llm, trace=settings.logging.trace_llm_calls)
     healthy = await state.llm.health_check()
     if not healthy:
         logger.warning(

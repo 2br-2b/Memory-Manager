@@ -36,7 +36,7 @@ async def run_migrations(dsn: str) -> None:
         }
 
         # Collect migration files sorted by revision prefix
-        migration_files = sorted(MIGRATIONS_DIR.glob("*.py"))
+        migration_files = sorted(f for f in MIGRATIONS_DIR.glob("*.py") if f.name != "__init__.py")
 
         for path in migration_files:
             # Import and run the upgrade() function

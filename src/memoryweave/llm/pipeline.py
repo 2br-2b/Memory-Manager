@@ -21,6 +21,8 @@ from __future__ import annotations
 import json
 import logging
 import re
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, cast
 
 import litellm
@@ -32,6 +34,30 @@ logger = logging.getLogger(__name__)
 
 # Suppress LiteLLM's verbose logging unless trace mode is on
 litellm.suppress_debug_info = True
+
+_LOG_DIR = Path("logs") / "llm"
+
+
+def _write_llm_log(
+    call_type: str,
+    system: str,
+    user: str,
+    response: str,
+    model: str,
+) -> None:
+    """Write a single LLM call to a timestamped JSON file in logs/llm/."""
+    _LOG_DIR.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now(timezone.utc)
+    filename = f"{ts.strftime('%Y%m%dT%H%M%S_%f')}_{call_type}.json"
+    entry = {
+        "timestamp": ts.isoformat(),
+        "call_type": call_type,
+        "model": model,
+        "system": system,
+        "user": user,
+        "response": response,
+    }
+    (_LOG_DIR / filename).write_text(json.dumps(entry, indent=2, ensure_ascii=False))
 
 
 async def _call_acompletion(**kwargs: Any) -> ModelResponse:
@@ -47,8 +73,9 @@ class PipelineLLMProvider:
     All methods return parsed Python objects (not raw strings).
     """
 
-    def __init__(self, settings: PipelineLLMSettings):
+    def __init__(self, settings: PipelineLLMSettings, trace: bool = False):
         self.settings = settings
+        self._trace = trace
         self._kwargs: dict[str, Any] = {
             "model": settings.model,
             "temperature": settings.temperature,
@@ -76,7 +103,10 @@ class PipelineLLMProvider:
             **self._kwargs,
         )
         content = response.choices[0].message.content
-        return content.strip() if content is not None else ""
+        result = content.strip() if content is not None else ""
+        if self._trace:
+            _write_llm_log("complete", system, user, result, self.settings.model)
+        return result
 
     async def complete_json(
         self,
