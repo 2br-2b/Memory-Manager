@@ -29,6 +29,8 @@ from memoryweave.models import (
     CreateTagRequest,
     TagPatch,
     MergeTagRequest,
+    QuestionStatus,
+    QuestionPriority,
 )
 from memoryweave.processing.embedding import EmbeddingProvider, make_embedding_provider
 from memoryweave.processing.reranker import CrossEncoderReranker
@@ -447,6 +449,16 @@ async def merge_tag(path: str, request: MergeTagRequest):
         "replaced_by": request.merge_into,
         "memories_reassigned": count,
     }
+
+# ─────────────────────────────────────────────────────────────
+# Questions
+# ─────────────────────────────────────────────────────────────
+
+@app.get("/api/v1/questions/", tags=["questions"])
+async def get_questions(user_id: str, status: Optional[QuestionStatus] = None, priority: Optional[QuestionPriority] = None):
+    questions = await state.postgres.get_questions(user_id, status, priority)
+    return {"questions": questions}
+
 
 
 # ─────────────────────────────────────────────────────────────

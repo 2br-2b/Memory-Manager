@@ -29,6 +29,7 @@ from memoryweave.models import (
     TagNode,
     TagTree,
     User,
+    QuestionPriority,
 )
 
 logger = logging.getLogger(__name__)
@@ -653,6 +654,16 @@ class PostgresStore:
         if row is None:
             raise RuntimeError("create_question returned no row")
         return _row_to_question(row)
+
+    async def get_questions(self, user_id: str, status: Optional[QuestionStatus] = None, priority: Optional[QuestionPriority] = None) -> list[ClarificationQuestion]:
+        async with self.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT * FROM clarification_questions "
+                "WHERE user_id=$1 AND ($2::text IS NULL OR status=$2::text) AND ($3::text IS NULL OR priority=$3::text) "
+                "ORDER BY priority ASC, created_at ASC",
+                user_id, status.value if status else None, priority.value if priority else None
+            )
+        return [_row_to_question(r) for r in rows]
 
     async def get_pending_questions(self, user_id: str) -> list[ClarificationQuestion]:
         async with self.acquire() as conn:
