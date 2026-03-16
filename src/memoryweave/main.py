@@ -177,7 +177,8 @@ async def lifespan(app: FastAPI):
         llm_model=settings.pipeline_llm.model,
         embedding_model=settings.embedding.model,
     )
-    yield
+    async with _mcp_server.session_manager.run():
+        yield
 
     # ── Shutdown ───────────────────────────────────────────────
     logger.info("MemoryWeave shutting down")
@@ -206,6 +207,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Build MCP ASGI app (lazy-initialises session_manager) and mount at /mcp.
+# The session_manager lifespan is driven inside the FastAPI lifespan below.
+from memoryweave.mcp.server import mcp as _mcp_server
+_mcp_asgi_app = _mcp_server.streamable_http_app()
+app.mount("/mcp", _mcp_asgi_app)
 
 
 # ─────────────────────────────────────────────────────────────

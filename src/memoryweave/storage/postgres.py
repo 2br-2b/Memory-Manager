@@ -265,6 +265,8 @@ class PostgresStore:
                 memory.contradiction_checked, memory.contradiction_strategy.value,
                 memory.qdrant_id, memory.qdrant_synced,
             )
+            
+            logger.info(f"Upserted memory {memory.id} for user {memory.user_id} with tags {memory.tags} and importance {memory.importance}: {memory.content}...")
 
     async def get_memory(self, memory_id: UUID) -> Optional[MemoryRecord]:
         async with self.acquire() as conn:

@@ -20,12 +20,13 @@ Each extracted fact must:
 - Resolve all pronouns to their full referents (not "he" but the person's name)
 - Use the prior context turns to resolve coreferences like "it", "that project", "he", "she"
 - Anchor relative time expressions to absolute dates where possible (today = {today})
+- Bear in mind some of the turns may be provided by the system rather than the user. System-provided facts are likely not as important as user-provided ones, but may still be worth extracting (e.g. "Remember that..." instructions).
 
 For "I want you to know...", "remember that...", "my name is...", set importance >= 8 and pinned=true for identity facts.
 For opinions, beliefs, preferences, set epistemological_status accordingly (not "fact").
 
-Return a JSON array of objects. Return [] if no persistent facts are worth storing.
-Do not include conversational filler, greetings, or temporary states.
+Return a JSON array of objects. Try to return at least one or two facts, but return as many distinct facts as you can reasonably extract, bearing in mind that system facts aren't as important to store, since they're trained into the AI model directly.
+Do not include conversational filler, greetings, or temporary .
 
 Required format:
 [
@@ -54,7 +55,7 @@ def extraction_system(today: datetime) -> str:
 
 
 _EXTRACTION_USER_NO_CONTEXT = """Extract facts from this conversation turn:
-
+states
 Role: {role}
 Content: {content}"""
 
