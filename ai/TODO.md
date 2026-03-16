@@ -48,7 +48,7 @@ Remaining Stage 1b items (deferred to Stage 2/3):
 ## Stage 2 — MCP Server (CORE COMPLETE)
 
 - [x] Create `src/memoryweave/mcp/` package
-- [x] Implement MCP server with 13 tools (per DESIGN §9b.1):
+- [x] Implement MCP server with 14 tools (per DESIGN §9b.1):
   - [x] `remember_turn` — ingest a conversation turn (turn_index optional)
   - [x] `memory_retrieve` — hybrid retrieval with filters, session_id, system_context header
   - [x] `memory_store` — explicit fact storage; passes through full 5-stage pipeline via synthetic ingest turn; supports is_opinion, pinned, scope, source_mcp_tool
@@ -58,6 +58,7 @@ Remaining Stage 1b items (deferred to Stage 2/3):
   - [x] `memory_get_questions` — return pending clarification questions; marks them presented
   - [x] `conversation_search` — full-text search over episodic log (tsvector/tsquery + date/session filters)
   - [x] `memory_search_tags` — keyword/description search over the full tag tree
+  - [x] `memory_list_tags` — list full tag hierarchy with memory counts; optional root subtree filter
   - [x] `tag_create` / `tag_merge` / `tag_rename` — taxonomy management; protected subtrees blocked
 - [x] `.mcp.json` config file for Claude Code users
 - [x] `mcp>=1.0` added to `pyproject.toml` and `uv.lock`

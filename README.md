@@ -12,7 +12,7 @@ Long-term memory service for LLM agents.
 - Minimal FastAPI for testing all features
 - Unit + integration tests
 
-**Stage 2** will add the MCP server.  
+**Stage 2** adds the MCP server (14 tools — core complete).
 **Stage 3** will add the full management UI with graph view.  
 **Stage 4** will add the Helm chart and production hardening.
 
@@ -120,7 +120,9 @@ curl -X PATCH http://localhost:8000/api/v1/memories/{memory_id} \
   -d '{"pinned": true}'
 ```
 
-### Browse tags
+### List tags (MCP)
+
+`memory_list_tags` returns the full tag hierarchy with memory counts. Available as an MCP tool and via the REST endpoint:
 
 ```bash
 curl http://localhost:8000/api/v1/tags
@@ -249,6 +251,8 @@ memoryweave/
 │   ├── main.py              FastAPI app
 │   ├── config.py            All settings (env-var driven)
 │   ├── models.py            Pydantic data models
+│   ├── mcp/
+│   │   └── server.py        MCP server (14 tools, FastMCP)
 │   ├── llm/
 │   │   └── pipeline.py      LiteLLM wrapper for pipeline LLM
 │   ├── processing/

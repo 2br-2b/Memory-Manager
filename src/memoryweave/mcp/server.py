@@ -5,7 +5,7 @@ Runs as a subprocess over stdio:
     python -m memoryweave.mcp.server
 
 Any MCP-compatible host (Claude Desktop, Claude Code, Cursor, N8n) connects
-identically. All 13 tools are exposed. The server reads MEMORYWEAVE_* env vars
+identically. All 14 tools are exposed. The server reads MEMORYWEAVE_* env vars
 and connects directly to Postgres + Qdrant (no FastAPI HTTP layer).
 """
 from __future__ import annotations
@@ -37,7 +37,7 @@ from memoryweave.storage.tag_cache import TagCache
 
 logger = logging.getLogger("memoryweave.mcp")
 
-from mcp.server.fastmcp.server import TransportSecuritySettings
+from mcp.server.transport_security import TransportSecuritySettings
 
 mcp = FastMCP(
     "memoryweave",
@@ -518,6 +518,39 @@ async def memory_search_tags(query: str, include_deprecated: bool = False) -> st
     lines = [f"Tags matching '{query}':"]
     for _, path, description, count in top:
         lines.append(f"  {path}  ({count} memories)  — {description}")
+    return "\n".join(lines)
+
+
+@mcp.tool()
+async def memory_list_tags(
+    include_deprecated: bool = False,
+    root: Optional[str] = None,
+) -> str:
+    """List all tags in the hierarchy with memory counts.
+
+    Returns the full tag tree ordered by path.
+    root: if provided, only return tags under this path (e.g. 'person').
+    include_deprecated: set true to also show deprecated/merged tags.
+    """
+    ctx = await _get_ctx()
+    tree = await ctx.postgres.load_full_tag_tree()
+
+    nodes = [
+        node
+        for path, node in sorted(tree.nodes.items())
+        if (include_deprecated or not node.is_deprecated)
+        and (root is None or path == root or path.startswith(root + "."))
+    ]
+
+    if not nodes:
+        return "No tags found."
+
+    lines = [f"Tags ({len(nodes)}):"]
+    for node in nodes:
+        indent = "  " * node.depth
+        deprecated_marker = " [deprecated]" if node.is_deprecated else ""
+        desc = f"  — {node.description}" if node.description else ""
+        lines.append(f"{indent}{node.path}  ({node.memory_count} memories){deprecated_marker}{desc}")
     return "\n".join(lines)
 
 

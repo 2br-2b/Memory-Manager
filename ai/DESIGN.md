@@ -66,7 +66,7 @@ Redis was originally considered for tag caching, dedup locking, and the job queu
 │  ┌─────────────────────────────────────────────────────┐   │
 │  │  MCP Server (Stage 2)                               │   │
 │  │  memory_retrieve  memory_store  memory_get          │   │
-│  │  memory_context   memory_search_tags                │   │
+│  │  memory_context   memory_search_tags  memory_list_tags │  │
 │  │  tag_create  tag_merge  tag_rename                  │   │
 │  └────────────────────┬────────────────────────────────┘   │
 │                        │                                    │
@@ -1329,6 +1329,21 @@ Returns a `context_block` string ready for injection into the system prompt, plu
     "properties": {
       "query": { "type": "string" },
       "include_deprecated": { "type": "boolean", "default": false }
+    }
+  }
+}
+```
+
+**`memory_list_tags`** — returns the full tag hierarchy with memory counts.
+
+```json
+{
+  "name": "memory_list_tags",
+  "description": "List all tags in the hierarchy with memory counts. Returns the full tag tree ordered by path. Use to browse the taxonomy before filtering retrieval or before creating a new tag.",
+  "inputSchema": {
+    "properties": {
+      "include_deprecated": { "type": "boolean", "default": false },
+      "root": { "type": "string", "description": "If provided, only return tags under this path (e.g. 'person')" }
     }
   }
 }
