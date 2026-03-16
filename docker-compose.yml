@@ -11,7 +11,7 @@ services:
     env_file:
       - .env
     environment:
-      MEMORYWEAVE_STORAGE__POSTGRES__DSN: postgresql://mw:mwpassword@postgres:5432/memoryweave
+      MEMORYWEAVE_STORAGE__POSTGRES__DSN: postgresql://postgres:postgres@postgres:5432/memoryweave
       MEMORYWEAVE_STORAGE__QDRANT__URL: http://qdrant:6333
       MEMORYWEAVE_PIPELINE_LLM__API_BASE: http://ollama:11434
     depends_on:
@@ -23,7 +23,7 @@ services:
       - ./src:/app/src        # live reload during development
     command: ["uvicorn", "memoryweave.main:app",
               "--host", "0.0.0.0", "--port", "8000",
-              "--workers", "1", "--reload"]
+              "--workers", "1", "--reload", "--reload-exclude", "logs/*"]
     restart: unless-stopped
 
   # ── PostgreSQL ──────────────────────────────────────────────
@@ -36,7 +36,7 @@ services:
     ports:
       - "5433:5432"           # non-standard host port avoids conflicts
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
       - ./deploy/postgres-init:/docker-entrypoint-initdb.d
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U mw -d memoryweave"]
