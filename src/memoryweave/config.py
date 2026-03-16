@@ -18,7 +18,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class PostgresSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_STORAGE__POSTGRES__")
-    dsn: str = "postgresql://mw:mwpassword@localhost:5432/memoryweave"
+    dsn: str = "postgresql://postgres:postgres@localhost:5432/memoryweave"
     pool_size: int = 10
 
 

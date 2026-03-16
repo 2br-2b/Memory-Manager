@@ -1405,7 +1405,7 @@ Claude Desktop config (`~/.claude/claude_desktop_config.json`):
       "command": "python",
       "args": ["-m", "memoryweave.mcp.server"],
       "env": {
-        "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://mw:mwpassword@localhost:5432/memoryweave",
+        "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://postgres:postgres@localhost:5432/memoryweave",
         "MEMORYWEAVE_STORAGE__QDRANT__URL": "http://localhost:6333",
         "MEMORYWEAVE_PIPELINE_LLM__MODEL": "ollama/llama3.2:3b",
         "MEMORYWEAVE_EMBEDDING__BASE_URL": "http://localhost:11434/v1"
@@ -1592,7 +1592,7 @@ Both use the same MCP config file. The MCP server runs as a subprocess over stdi
       "command": "python",
       "args": ["-m", "memoryweave.mcp.server"],
       "env": {
-        "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://mw:mwpassword@localhost:5432/memoryweave",
+        "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://postgres:postgres@localhost:5432/memoryweave",
         "MEMORYWEAVE_STORAGE__QDRANT__URL": "http://localhost:6333",
         "MEMORYWEAVE_PIPELINE_LLM__MODEL": "ollama/llama3.1:8b",
         "MEMORYWEAVE_EMBEDDING__BASE_URL": "http://localhost:11434/v1"
@@ -1615,7 +1615,7 @@ Add to Cursor's MCP settings (`Cursor Settings → MCP`):
     "command": "python",
     "args": ["-m", "memoryweave.mcp.server"],
     "env": {
-      "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://mw:mwpassword@localhost:5432/memoryweave",
+      "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://postgres:postgres@localhost:5432/memoryweave",
       "MEMORYWEAVE_STORAGE__QDRANT__URL": "http://localhost:6333"
     }
   }
@@ -1689,7 +1689,7 @@ MEMORYWEAVE_EMBEDDING__DIMENSION=768
 MEMORYWEAVE_EMBEDDING__BATCH_SIZE=32
 
 # ── Storage ───────────────────────────────────────────────────────────────────
-MEMORYWEAVE_STORAGE__POSTGRES__DSN=postgresql://mw:mwpassword@postgres:5432/memoryweave
+MEMORYWEAVE_STORAGE__POSTGRES__DSN=postgresql://postgres:postgres@postgres:5432/memoryweave
 MEMORYWEAVE_STORAGE__POSTGRES__POOL_SIZE=10
 MEMORYWEAVE_STORAGE__QDRANT__URL=http://qdrant:6333
 MEMORYWEAVE_STORAGE__QDRANT__API_KEY=                    # omit for local Qdrant
@@ -1916,7 +1916,7 @@ services:
       - "8000:8000"
     environment:
       MEMORYWEAVE_STORAGE__QDRANT__URL: http://qdrant:6333
-      MEMORYWEAVE_STORAGE__POSTGRES__DSN: postgresql://mw:mwpassword@postgres:5432/memoryweave
+      MEMORYWEAVE_STORAGE__POSTGRES__DSN: postgresql://postgres:postgres@postgres:5432/memoryweave
       MEMORYWEAVE_PIPELINE_LLM__MODEL: ollama/llama3.2:3b
       MEMORYWEAVE_PIPELINE_LLM__API_BASE: http://ollama:11434
             MEMORYWEAVE_EMBEDDING__BASE_URL: http://ollama:11434/v1
