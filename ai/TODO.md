@@ -45,23 +45,23 @@ Remaining Stage 1b items (deferred to Stage 2/3):
 
 ---
 
-## Stage 2 — MCP Server
+## Stage 2 — MCP Server (CORE COMPLETE)
 
-File `src/memoryweave/mcp/server.py` does not exist yet.
-
-- [ ] Create `src/memoryweave/mcp/` package
-- [ ] Implement MCP server with these 14 tools (per DESIGN §9b.1):
-  - [ ] `remember_turn` — ingest a conversation turn (turn_index optional)
-  - [ ] `memory_retrieve` — hybrid retrieval with filters, session_id, system_context
-  - [ ] `memory_store` — explicit fact storage with epistemological_status, pinned, scope, source fields
-  - [ ] `memory_context` — session start context block (pinned + recent + questions)
-  - [ ] `memory_get` — fetch single memory by ID with history
-  - [ ] `memory_pin` / `memory_unpin` — toggle pinned flag
-  - [ ] `memory_get_questions` — return pending clarification questions
-  - [ ] `conversation_search` — full-text + semantic search over episodic log
-  - [ ] `memory_search_tags` — semantic search over tag tree
-  - [ ] `tag_create` / `tag_merge` / `tag_rename` — taxonomy management
-- [ ] Wire MCP server into `main.py` lifespan alongside FastAPI
+- [x] Create `src/memoryweave/mcp/` package
+- [x] Implement MCP server with 13 tools (per DESIGN §9b.1):
+  - [x] `remember_turn` — ingest a conversation turn (turn_index optional)
+  - [x] `memory_retrieve` — hybrid retrieval with filters, session_id, system_context header
+  - [x] `memory_store` — explicit fact storage; passes through full 5-stage pipeline via synthetic ingest turn; supports is_opinion, pinned, scope, source_mcp_tool
+  - [x] `memory_context` — session start context block (pinned + recent high-importance + session-scoped + pending questions)
+  - [x] `memory_get` — fetch single memory by ID with full temporal history
+  - [x] `memory_pin` / `memory_unpin` — toggle pinned flag
+  - [x] `memory_get_questions` — return pending clarification questions; marks them presented
+  - [x] `conversation_search` — full-text search over episodic log (tsvector/tsquery + date/session filters)
+  - [x] `memory_search_tags` — keyword/description search over the full tag tree
+  - [x] `tag_create` / `tag_merge` / `tag_rename` — taxonomy management; protected subtrees blocked
+- [x] `.mcp.json` config file for Claude Code users
+- [x] `mcp>=1.0` added to `pyproject.toml` and `uv.lock`
+- [ ] Wire MCP server into `main.py` lifespan alongside FastAPI (optional — server runs standalone)
 - [ ] Add MCP integration tests
 - [ ] Add REST endpoints for new resources: `POST /api/v1/memories/{id}/pin`, `GET /api/v1/questions`, `PATCH /api/v1/questions/{id}`, `GET /api/v1/conversations`, `POST /api/v1/conversations/search`
 

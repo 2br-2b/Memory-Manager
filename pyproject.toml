@@ -15,33 +15,27 @@ dependencies = [
     # Data validation / settings
     "pydantic>=2.12",
     "pydantic-settings>=2.13",
-
     # LLM routing — supports Ollama, OpenAI, Anthropic, Gemini, OpenRouter, etc.
     "litellm>=1.82",
-
     # Async HTTP
     "httpx>=0.28",
-
     # Storage: Postgres
     "asyncpg>=0.31",
     "alembic>=1.16",
-
     # Storage: Qdrant
     "qdrant-client>=1.17",
-
     # Embeddings + reranking
     "openai>=2.28",               # OpenAI-compat embedding client (Ollama etc.)
     "sentence-transformers>=5.3", # Cross-encoder reranking + local embeddings
     "torch>=2.10",
-
     # NLP / processing
     "mmh3>=5.2",                  # MurmurHash for BM25 token IDs + dedup lock keys
     "spacy>=3.8",                 # NER for entropy scoring
     "en-core-web-sm",
-
     # Observability
     "structlog>=25.5",
-
+    # MCP server
+    "mcp>=1.26.0",
     # Utilities
     "more-itertools>=10.8",
     "python-dateutil>=2.9",

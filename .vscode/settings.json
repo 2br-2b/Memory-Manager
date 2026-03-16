@@ -1,0 +1,6 @@
+{
+    "python.analysis.include": ["src"],
+    "python.analysis.exclude": ["tests", ".venv"],
+    "python.analysis.typeCheckingMode": "strict",
+    "python.analysis.useLibraryCodeForTypes": true
+}

@@ -267,6 +267,8 @@ class IngestTurnRequest(BaseModel):
     role: Literal["user", "assistant", "system"]
     content: str
     timestamp: Optional[datetime] = None
+    source_type: str = "conversation"
+    source_mcp_tool: Optional[str] = None
 
 
 class IngestTurnResponse(BaseModel):

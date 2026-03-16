@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "memoryweave": {
+      "command": "python",
+      "args": ["-m", "memoryweave.mcp.server"],
+      "env": {
+        "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://mw:mwpassword@localhost:5432/memoryweave",
+        "MEMORYWEAVE_STORAGE__QDRANT__URL": "http://localhost:6333",
+        "MEMORYWEAVE_PIPELINE_LLM__MODEL": "ollama/llama3.1:8b",
+        "MEMORYWEAVE_EMBEDDING__BASE_URL": "http://localhost:11434/v1"
+      }
+    }
+  }
+}

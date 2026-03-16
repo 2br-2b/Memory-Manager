@@ -145,6 +145,8 @@ See `ai/LOCALIZATION.md` for the full plan: runtime locale selection, Crowdin `c
 - **Integration tests** (`tests/integration/`) — require running Postgres + Qdrant + an embedding model; gated by `INTEGRATION_TESTS=1`
 - **Stub LLM** (`tests/fixtures/stub_llm.py`, `tests/fixtures/llm_responses.json`) — use for integration tests to avoid real LLM calls
 
+**Rule: always add unit tests for new functionality.** Every new module or significant feature gets a corresponding `tests/unit/test_<module>.py`. MCP server tools → `test_mcp_tools.py`. New service methods → extend the relevant unit test file. New config classes → extend `test_config.py`. Tests must pass with `uv run pytest tests/unit/ -v` before considering a feature complete.
+
 ### Environment
 
 All configuration is via environment variables prefixed `MEMORYWEAVE_`. See `.env.example` for the full list. Double underscores (`__`) navigate nested settings (e.g. `MEMORYWEAVE_PIPELINE_LLM__MODEL`).

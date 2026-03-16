@@ -141,7 +141,7 @@ async def lifespan(app: FastAPI):
         postgres=state.postgres,
         llm=state.llm,
         tag_cache=state.tag_cache,
-        settings=settings.tags,
+        settings=settings.consolidation,
     )
 
     # ── Background tasks ───────────────────────────────────────

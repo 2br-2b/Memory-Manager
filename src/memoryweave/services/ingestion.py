@@ -166,6 +166,8 @@ class IngestionService:
                 "content": request.content,
                 "timestamp": timestamp.isoformat(),
                 "worth_processing": worth_processing,
+                "source_type": request.source_type,
+                "source_mcp_tool": request.source_mcp_tool,
             },
             turns_submitted=1,
             priority=2,

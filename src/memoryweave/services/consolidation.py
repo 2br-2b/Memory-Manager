@@ -213,8 +213,9 @@ class ConsolidationService:
                 for child_def in cast(list[Any], children_raw):
                     if not isinstance(child_def, dict):
                         continue
-                    child_path = str(child_def.get("path", ""))
-                    child_desc = str(child_def.get("description", ""))
+                    child_def_typed = cast(dict[str, Any], child_def)
+                    child_path = str(child_def_typed.get("path", ""))
+                    child_desc = str(child_def_typed.get("description", ""))
                     if not child_path or not child_path.startswith(node.path + "."):
                         continue
                     if len(child_path.split(".")) > 5:
