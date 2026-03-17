@@ -13,11 +13,9 @@ from uuid import uuid4
 
 from memoryweave.models import (
     MemoryRecord,
-    MemoryRecordWithScore,
     MemoryScope,
     MemoryType,
     RetrieveFilters,
-    RetrieveResponse,
 )
 from memoryweave.services.retrieval import RetrievalService
 

@@ -41,8 +41,8 @@ class TestFormatTagTreeForPrompt:
         result = format_tag_tree_for_prompt(SAMPLE_NODES)
         lines = result.split("\n")
         # person should be less indented than person.preferences.food
-        person_line = next(l for l in lines if l.strip().startswith("person") and "." not in l.strip().split()[0])
-        food_line = next(l for l in lines if "food" in l)
+        person_line = next(ln for ln in lines if ln.strip().startswith("person") and "." not in ln.strip().split()[0])
+        food_line = next(ln for ln in lines if "food" in ln)
         person_indent = len(person_line) - len(person_line.lstrip())
         food_indent = len(food_line) - len(food_line.lstrip())
         assert food_indent > person_indent

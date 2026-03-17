@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 
 from memoryweave.config import IngestionSettings
 from memoryweave.processing.embedding import EmbeddingProvider
@@ -49,8 +50,13 @@ class IngestionWorker:
                 )
 
                 try:
+                    t0 = time.monotonic()
                     facts = await self.ingestion_service.process_job(job)
                     await self.postgres.complete_job(job.id, facts)
+                    from memoryweave.metrics import ingestion_duration_seconds, ingestion_facts_total
+                    ingestion_duration_seconds.observe(time.monotonic() - t0)
+                    if facts:
+                        ingestion_facts_total.labels(user_id=job.user_id).inc(facts)
                     logger.info("Job complete [job_id=%s facts_extracted=%s]", job.id, facts)
                 except Exception as e:
                     delay = 30 * (2 ** min(job.retry_count, 4))  # cap at ~8 min

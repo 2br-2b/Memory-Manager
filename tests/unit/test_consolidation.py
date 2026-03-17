@@ -4,13 +4,12 @@ No external services required — all postgres / embedder calls are mocked.
 """
 from __future__ import annotations
 
-import math
 import pytest
 from dataclasses import dataclass, field
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
-from uuid import uuid4, UUID
+from uuid import uuid4
 
 from memoryweave.models import (
     ClarificationQuestion,
@@ -20,9 +19,7 @@ from memoryweave.models import (
     MemoryType,
     QuestionPriority,
     QuestionStatus,
-    SourceType,
     TagNode,
-    TagTree,
     User,
 )
 from memoryweave.config import ConsolidationSettings
@@ -31,7 +28,6 @@ from memoryweave.services.consolidation import (
     _cosine_similarity,
     _coerce_question_priority,
     _labels_overlap,
-    QUESTION_DEDUP_THRESHOLD,
 )
 
 
@@ -265,7 +261,7 @@ class TestStaleSessionCleanup:
         pg = MockPostgres()
         pg.expire_stale_session_memories = AsyncMock(return_value=3)
 
-        svc = _make_service(pg, settings=_settings(stale_session_hours=12))
+        _make_service(pg, settings=_settings(stale_session_hours=12))
         expired = await pg.expire_stale_session_memories("u1", 12)
 
         assert expired == 3
@@ -275,7 +271,7 @@ class TestStaleSessionCleanup:
         pg = MockPostgres()
         pg.expire_stale_session_memories = AsyncMock(return_value=0)
 
-        svc = _make_service(pg)
+        _make_service(pg)
         expired = await pg.expire_stale_session_memories("u1", 24)
 
         assert expired == 0

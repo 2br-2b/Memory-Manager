@@ -95,6 +95,8 @@ POST /api/v1/retrieve
 | Module | Responsibility |
 |---|---|
 | `main.py` | FastAPI app, lifespan wiring, all route handlers |
+| `auth.py` | API key + proxy auth middleware; `require_own_user()` / `require_admin()` |
+| `metrics.py` | Prometheus counters/histograms/gauge; imported by `main.py` and `jobs/worker.py` |
 | `config.py` | All settings via env vars (pydantic-settings) |
 | `models.py` | All Pydantic data models (`MemoryRecord`, `IngestTurnRequest`, etc.) |
 | `services/ingestion.py` | 5-stage ingestion pipeline |
@@ -104,7 +106,7 @@ POST /api/v1/retrieve
 | `llm/pipeline.py` | LiteLLM wrapper for the pipeline LLM |
 | `processing/prompts.py` | All LLM prompt templates |
 | `processing/sparse.py` | BM25 sparse encoder + entropy scoring |
-| `processing/embedding.py` | Embedding provider abstraction |
+| `processing/embedding.py` | Embedding provider abstraction + `CachedEmbeddingProvider` (LRU) |
 | `processing/reranker.py` | Cross-encoder reranker + MMR |
 | `storage/postgres.py` | All Postgres operations (memories, tags, jobs, advisory locks) |
 | `storage/qdrant.py` | Qdrant vector operations + hybrid search |

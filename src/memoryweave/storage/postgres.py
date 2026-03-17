@@ -271,7 +271,10 @@ class PostgresStore:
                 memory.qdrant_id, memory.qdrant_synced,
             )
             
-            logger.info(f"Upserted memory {memory.id} for user {memory.user_id} with tags {memory.tags} and importance {memory.importance}: {memory.content}...")
+            logger.debug(
+                "Upserted memory [id=%s user_id=%s tags=%s importance=%s]",
+                memory.id, memory.user_id, memory.tags, memory.importance,
+            )
 
     async def get_memory(self, memory_id: UUID, user_id: Optional[str] = None) -> Optional[MemoryRecord]:
         async with self.acquire() as conn:
@@ -372,16 +375,26 @@ class PostgresStore:
         p = 1
 
         if patch.content is not None:
-            sets.append(f"content=${p}"); params.append(patch.content); p += 1
+            sets.append(f"content=${p}")
+            params.append(patch.content)
+            p += 1
         if patch.tags is not None:
-            sets.append(f"tags=${p}"); params.append(patch.tags); p += 1
-            sets.append(f"qdrant_synced=FALSE")  # Needs re-embedding
+            sets.append(f"tags=${p}")
+            params.append(patch.tags)
+            p += 1
+            sets.append("qdrant_synced=FALSE")  # Needs re-embedding
         if patch.importance is not None:
-            sets.append(f"importance=${p}"); params.append(patch.importance); p += 1
+            sets.append(f"importance=${p}")
+            params.append(patch.importance)
+            p += 1
         if patch.pinned is not None:
-            sets.append(f"pinned=${p}"); params.append(patch.pinned); p += 1
+            sets.append(f"pinned=${p}")
+            params.append(patch.pinned)
+            p += 1
         if patch.summary is not None:
-            sets.append(f"summary=${p}"); params.append(patch.summary); p += 1
+            sets.append(f"summary=${p}")
+            params.append(patch.summary)
+            p += 1
 
         if not sets:
             return await self.get_memory(memory_id, user_id=user_id)

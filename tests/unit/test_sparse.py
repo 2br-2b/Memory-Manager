@@ -2,7 +2,6 @@
 Unit tests for BM25 sparse encoder.
 No external services needed.
 """
-import pytest
 from qdrant_client.models import SparseVector
 from memoryweave.processing.sparse import BM25SparseEncoder, _tokenize
 

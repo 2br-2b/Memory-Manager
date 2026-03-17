@@ -87,6 +87,7 @@ class EmbeddingSettings(BaseSettings):
     model: str = "nomic-embed-text"
     dimension: int = 768
     batch_size: int = 32
+    cache_size: int = 1024  # LRU cache for embed_one(); 0 = disabled
 
 
 class RerankerSettings(BaseSettings):

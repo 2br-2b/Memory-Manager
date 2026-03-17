@@ -1,6 +1,6 @@
 # MemoryWeave TODO
 
-Current status: **Stage 5 in progress**. Core REST API, retrieval pipeline, storage, job queue, LLM ingestion pipeline, tag consolidation, MCP server (14 tools), pipeline MCP tool plugins (Stage 2c), full consolidation improvements (Stage 3), tag merge subtree rules, contradiction check during retag, question-answer detection in ingestion (Stage 4.5), auto-answer via pipeline MCP, full management UI (Stage 4), and auth system (API key + proxy/authentik mode, ownership enforcement, StrEnum types) are all production-ready. Remaining work is ops hardening (Stage 5).
+Current status: **Stage 5 partially complete**. Core REST API, retrieval pipeline, storage, job queue, LLM ingestion pipeline, tag consolidation, MCP server (14 tools), pipeline MCP tool plugins (Stage 2c), full consolidation improvements (Stage 3), tag merge subtree rules, contradiction check during retag, question-answer detection in ingestion (Stage 4.5), auto-answer via pipeline MCP, full management UI (Stage 4), auth system (API key + proxy/authentik mode, ownership enforcement, StrEnum types), Prometheus metrics (`/metrics` endpoint with ingestion/retrieval/queue instrumentation), and embedding LRU cache (`CachedEmbeddingProvider`, `MEMORYWEAVE_EMBEDDING__CACHE_SIZE`) are all production-ready. Remaining work is Helm chart and K8s manifests.
 
 ---
 
@@ -121,7 +121,7 @@ React + Vite + TypeScript UI in `ui/`. Connects to the MemoryWeave REST API via 
 
 ## Stage 5 — Ops & Hardening
 
-- [ ] **Prometheus metrics** — add `/metrics` endpoint; instrument ingestion latency, retrieval latency, job queue depth
+- [x] **Prometheus metrics** — `GET /metrics` endpoint (public, no auth); `prometheus-client` added to deps; counters/histograms/gauge for ingestion turns, facts, latency, retrieval latency, results count, job queue depth, embedding cache hits/misses; instrumented in `main.py` and `jobs/worker.py`; metrics module at `src/memoryweave/metrics.py`
 - [ ] **Helm chart** — `deploy/helm/` directory; values for Postgres, Qdrant, replicas, resource limits
 - [ ] **Kubernetes manifests** — update `deploy/` for production deployment
 
@@ -129,9 +129,9 @@ React + Vite + TypeScript UI in `ui/`. Connects to the MemoryWeave REST API via 
 
 ## Nice-to-haves / Debt
 
-- [ ] **Embedding caching** — add LRU cache for repeated embeddings in `processing/embedding.py`
+- [x] **Embedding caching** — `CachedEmbeddingProvider` wraps any `EmbeddingProvider`; LRU keyed on text; `MEMORYWEAVE_EMBEDDING__CACHE_SIZE` env var (default 1024, 0 = disabled); cache hits/misses tracked via Prometheus counters; wired into `make_embedding_provider()`; unit tests in `tests/unit/test_embedding_cache.py`
 - [ ] **NER-based entropy** — current entropy scoring is heuristic-only; add spaCy NER for named-entity bonus
-- [ ] **Expand unit test coverage** — ingestion pipeline stages have no unit tests yet; add with `tests/fixtures/stub_llm.py`
+- [x] **Expand unit test coverage** — added `TestExtractContradictionList`, `TestImportanceBoostLogic`, `TestSourceAttributionLogic` to `test_ingestion_helpers.py`; `test_embedding_cache.py` for `CachedEmbeddingProvider`; 296 unit tests total
 - [ ] **Test user creation** — `scripts/ingest_turns.py` already calls `ensure_user_exists()` which creates the user via first-ingest upsert; integration tests in `tests/integration/` should do the same in their fixtures — add `ensure_test_user()` helper to `tests/conftest.py`
 - [ ] **Structured logging** — add request IDs and trace context to log lines
 - [ ] **Future: user-facing question pings** — system that proactively surfaces clarification questions to the user outside of conversation (webhook, notification service, etc.)

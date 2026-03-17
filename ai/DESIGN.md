@@ -1,7 +1,7 @@
 # MemoryWeave — System Design Specification
 
-**Version:** 0.5
-**Status:** Stage 1b complete, Stage 2 (MCP) in progress
+**Version:** 0.6
+**Status:** Stages 1–5a complete. Remaining: Helm chart, K8s manifests.
 **Target deployment:** Kubernetes (Helm) + Docker Compose (dev/test)
 
 ---
@@ -2698,39 +2698,22 @@ LLM call tracing (`LOGGING__TRACE_LLM_CALLS=true`) logs full prompts/responses a
 
 ### 20.2 Prometheus Metrics
 
-```python
-memories_ingested_total = Counter(
-    "memoryweave_memories_ingested_total", "Memories written",
-    ["user_id", "memory_type"])
+**Status: Implemented** — `GET /metrics` (public, no auth required). Uses `prometheus-client`.
 
-retrieval_latency_seconds = Histogram(
-    "memoryweave_retrieval_latency_seconds", "Retrieval pipeline latency",
-    ["reranked"],
-    buckets=[0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0])
+Metrics defined in `src/memoryweave/metrics.py`:
 
-ingestion_latency_seconds = Histogram(
-    "memoryweave_ingestion_latency_seconds", "Ingestion pipeline latency",
-    buckets=[0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0])
+| Metric | Type | Labels | Description |
+|--------|------|--------|-------------|
+| `memoryweave_ingestion_turns_total` | Counter | `user_id` | Turns submitted via POST /api/v1/ingest/turn |
+| `memoryweave_ingestion_facts_total` | Counter | `user_id` | Facts extracted and stored by the pipeline |
+| `memoryweave_ingestion_duration_seconds` | Histogram | — | End-to-end ingestion job latency |
+| `memoryweave_retrieval_duration_seconds` | Histogram | — | Full retrieval pipeline latency (embed+search+rerank+MMR) |
+| `memoryweave_retrieval_results_total` | Counter | `user_id` | Total memory records returned by retrieval |
+| `memoryweave_job_queue_depth` | Gauge | — | Pending jobs in Postgres queue (refreshed on /metrics scrape) |
+| `memoryweave_embedding_cache_hits_total` | Counter | — | LRU embedding cache hits |
+| `memoryweave_embedding_cache_misses_total` | Counter | — | LRU embedding cache misses |
 
-job_queue_depth = Gauge(
-    "memoryweave_job_queue_depth", "Current Postgres job queue depth",
-    ["priority"])
-
-llm_calls_total = Counter(
-    "memoryweave_llm_calls_total", "LLM API calls",
-    ["operation", "provider"])  # operation: extract|tag|contradict|consolidate|reflect
-
-llm_tokens_total = Counter(
-    "memoryweave_llm_tokens_total", "LLM tokens consumed",
-    ["operation", "type"])  # type: prompt|completion
-
-tag_operations_total = Counter(
-    "memoryweave_tag_operations_total", "Tag tree modifications",
-    ["operation"])  # created|merged|split|deprecated
-
-qdrant_unsynced_gauge = Gauge(
-    "memoryweave_qdrant_unsynced", "Memories pending Qdrant sync")
-```
+Instrumented in `main.py` (ingest/retrieve routes) and `jobs/worker.py` (pipeline latency + facts).
 
 ### 20.3 Health Probes
 

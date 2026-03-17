@@ -50,6 +50,7 @@ class AuthScope(StrEnum):
 _PUBLIC_PREFIXES = (
     "/health",
     "/ready",
+    "/metrics",
     "/docs",
     "/redoc",
     "/openapi.json",

@@ -7,15 +7,30 @@ The MCP server will be added in Stage 2.
 from __future__ import annotations
 
 import asyncio
+import re as _re
+import time
 from contextlib import asynccontextmanager
 from typing import Optional
 
 import structlog
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse
+from starlette.middleware.base import BaseHTTPMiddleware as _BaseHTTPMiddleware
+from starlette.middleware.base import RequestResponseEndpoint as _RequestResponseEndpoint
+from starlette.responses import Response as _Response
 
 from memoryweave.auth import AuthMiddleware, require_admin, require_own_user
 from memoryweave.config import get_settings, LogFormat, Settings
+from memoryweave.metrics import (
+    CONTENT_TYPE_LATEST,
+    generate_latest,
+    REGISTRY,
+    ingestion_turns_total,
+    retrieval_duration_seconds,
+    retrieval_results_total,
+    job_queue_depth,
+)
 from memoryweave.jobs.worker import IngestionWorker, periodic_qdrant_resync
 from memoryweave.llm.pipeline import PipelineLLMProvider
 from memoryweave.models import (
@@ -47,6 +62,7 @@ from memoryweave.processing.sparse import BM25SparseEncoder
 from memoryweave.services.consolidation import ConsolidationService
 from memoryweave.services.ingestion import IngestionService
 from memoryweave.services.retrieval import RetrievalService
+from memoryweave.mcp.server import mcp as _mcp_server
 from memoryweave.storage.postgres import PostgresStore
 from memoryweave.storage.qdrant import QdrantStore
 from memoryweave.storage.tag_cache import TagCache
@@ -222,10 +238,6 @@ app.add_middleware(
 )
 
 
-from starlette.middleware.base import BaseHTTPMiddleware as _BaseHTTPMiddleware
-from starlette.middleware.base import RequestResponseEndpoint as _RequestResponseEndpoint
-from starlette.responses import Response as _Response
-
 class _CSPMiddleware(_BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: _RequestResponseEndpoint) -> _Response:
         response = await call_next(request)
@@ -241,7 +253,6 @@ app.add_middleware(_CSPMiddleware)
 
 # Build MCP ASGI app (lazy-initialises session_manager) and mount at /mcp.
 # The session_manager lifespan is driven inside the FastAPI lifespan below.
-from memoryweave.mcp.server import mcp as _mcp_server
 _mcp_asgi_app = _mcp_server.streamable_http_app()
 app.mount("/mcp", _mcp_asgi_app)
 
@@ -259,6 +270,16 @@ async def auth_mode():
 @app.get("/health", tags=["health"])
 async def health():
     return {"status": "ok", "version": "0.1.0"}
+
+
+@app.get("/metrics", tags=["health"], include_in_schema=False)
+async def metrics():
+    """Prometheus metrics endpoint. Scrape with your Prometheus instance."""
+    job_queue_depth.set(await state.postgres.job_queue_depth())
+    return PlainTextResponse(
+        generate_latest(REGISTRY).decode("utf-8"),
+        media_type=CONTENT_TYPE_LATEST,
+    )
 
 
 @app.get("/ready", tags=["health"])
@@ -299,6 +320,7 @@ async def ready():
 async def ingest_turn(request: IngestTurnRequest, http_request: Request):
     """Log a conversation turn and queue it for memory extraction."""
     require_own_user(http_request, request.user_id)
+    ingestion_turns_total.labels(user_id=request.user_id).inc()
     job = await state.ingestion_service.enqueue_turn(request)
     return IngestTurnResponse(
         job_id=job.id,
@@ -329,7 +351,8 @@ async def get_job(job_id: str, http_request: Request):
 async def retrieve(request: RetrieveRequest, http_request: Request):
     """Hybrid memory retrieval with optional reranking and MMR diversity."""
     require_own_user(http_request, request.user_id)
-    return await state.retrieval_service.retrieve(
+    t0 = time.monotonic()
+    result = await state.retrieval_service.retrieve(
         user_id=request.user_id,
         query=request.query,
         top_k=request.top_k,
@@ -338,6 +361,9 @@ async def retrieve(request: RetrieveRequest, http_request: Request):
         rerank=request.rerank,
         use_mmr=request.mmr,
     )
+    retrieval_duration_seconds.observe(time.monotonic() - t0)
+    retrieval_results_total.labels(user_id=request.user_id).inc(len(result.memories))
+    return result
 
 
 # ─────────────────────────────────────────────────────────────
@@ -483,8 +509,17 @@ async def list_tags(include_deprecated: bool = Query(False)) -> dict[str, object
     return {"nodes": nodes, "roots": tree.roots}
 
 
+_TAG_PATH_RE = _re.compile(r"^[a-z0-9_]+(\.[a-z0-9_]+)*$")
+
+
+def _validate_tag_path(path: str) -> None:
+    if len(path) > 255 or not _TAG_PATH_RE.match(path):
+        raise HTTPException(status_code=400, detail="Invalid tag path format")
+
+
 @app.get("/api/v1/tags/{path:path}", tags=["tags"])
 async def get_tag(path: str):
+    _validate_tag_path(path)
     node = await state.postgres.get_tag_node(path)
     if not node:
         raise HTTPException(status_code=404, detail="Tag not found")
@@ -520,6 +555,7 @@ async def create_tag(request: CreateTagRequest, http_request: Request):
 @app.patch("/api/v1/tags/{path:path}", tags=["tags"])
 async def update_tag(path: str, patch: TagPatch, http_request: Request):
     require_admin(http_request)
+    _validate_tag_path(path)
     node = await state.postgres.update_tag(path, patch.description)
     if not node:
         raise HTTPException(status_code=404, detail="Tag not found")
@@ -530,6 +566,7 @@ async def update_tag(path: str, patch: TagPatch, http_request: Request):
 @app.post("/api/v1/tags/{path:path}/merge", tags=["tags"])
 async def merge_tag(path: str, request: MergeTagRequest, http_request: Request):
     require_admin(http_request)
+    _validate_tag_path(path)
     source = await state.postgres.get_tag_node(path)
     if not source:
         raise HTTPException(status_code=404, detail="Source tag not found")

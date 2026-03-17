@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import pytest
 from datetime import datetime, timezone
-from uuid import uuid4
 
 from memoryweave.models import (
     ClarificationQuestion,

@@ -8,12 +8,10 @@ Run:
 """
 from __future__ import annotations
 
-import asyncio
 import pytest
 from datetime import datetime, timezone
-from uuid import UUID
 
-from memoryweave.models import IngestTurnRequest, RetrieveRequest
+from memoryweave.models import IngestTurnRequest
 
 
 async def ingest_and_wait(ingestion_service, postgres, user_id: str, content: str,

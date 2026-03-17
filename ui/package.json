@@ -20,6 +20,9 @@
     "swagger-ui-react": "^5.32.0",
     "zod": "^4.3.6"
   },
+  "overrides": {
+    "dompurify": ">=3.2.7"
+  },
   "devDependencies": {
     "@types/d3-force": "^3.0.10",
     "@types/react": "^19.1.8",

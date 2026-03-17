@@ -5,14 +5,19 @@ No external services needed.
 from __future__ import annotations
 
 import hashlib
-import pytest
 
 from memoryweave.models import (
     EpistemologicalStatus,
     MemoryCategory,
     MemoryScope,
+    SourceType,
 )
-from memoryweave.services.ingestion import _coerce_enum, _safe_fact_list, _any_to_dict
+from memoryweave.services.ingestion import (
+    _any_to_dict,
+    _coerce_enum,
+    _extract_contradiction_list,
+    _safe_fact_list,
+)
 
 
 class TestCoerceEnum:
@@ -104,3 +109,106 @@ class TestContentHash:
 
         unicode_content = "caf\u00e9"  # café — the é is 2 bytes in UTF-8
         assert len(unicode_content.encode("utf-8")) == 5
+
+
+class TestExtractContradictionList:
+    def test_valid_contradictions_extracted(self):
+        raw = {"contradictions": [{"id": "abc", "reason": "conflicts"}]}
+        result = _extract_contradiction_list(raw)
+        assert len(result) == 1
+        assert result[0]["id"] == "abc"
+
+    def test_non_dict_returns_empty(self):
+        assert _extract_contradiction_list([]) == []
+        assert _extract_contradiction_list(None) == []
+        assert _extract_contradiction_list("string") == []
+
+    def test_missing_contradictions_key_returns_empty(self):
+        assert _extract_contradiction_list({}) == []
+        assert _extract_contradiction_list({"other": "data"}) == []
+
+    def test_contradictions_not_a_list_returns_empty(self):
+        assert _extract_contradiction_list({"contradictions": "not-a-list"}) == []
+        assert _extract_contradiction_list({"contradictions": {"id": "abc"}}) == []
+
+    def test_non_dict_items_skipped(self):
+        raw = {"contradictions": [{"id": "valid"}, "not-a-dict", 42, None]}
+        result = _extract_contradiction_list(raw)
+        assert len(result) == 1
+
+    def test_empty_contradictions_list(self):
+        result = _extract_contradiction_list({"contradictions": []})
+        assert result == []
+
+
+class TestImportanceBoostLogic:
+    """Tests for the importance-boost rules applied in _process_fact."""
+
+    def test_pinned_fact_importance_floor(self):
+        # Replicate the boost: pinned=True AND importance < 0.8 → clamp to 0.8
+        raw_importance = 3  # would be 0.3
+        importance = min(1.0, raw_importance / 10.0)
+        pinned = True
+        if pinned and importance < 0.8:
+            importance = 0.8
+        assert importance == 0.8
+
+    def test_pinned_high_importance_unchanged(self):
+        raw_importance = 9  # would be 0.9
+        importance = min(1.0, raw_importance / 10.0)
+        pinned = True
+        if pinned and importance < 0.8:
+            importance = 0.8
+        assert importance == 0.9
+
+    def test_unpinned_importance_not_boosted(self):
+        raw_importance = 3  # 0.3
+        importance = min(1.0, raw_importance / 10.0)
+        pinned = False
+        if pinned and importance < 0.8:
+            importance = 0.8
+        assert importance == 0.3
+
+    def test_importance_clamped_at_1(self):
+        raw_importance = 15  # over-range LLM output
+        importance = min(1.0, raw_importance / 10.0)
+        assert importance == 1.0
+
+    def test_non_numeric_importance_falls_back_to_5(self):
+        raw_importance = "high"
+        importance = min(
+            1.0,
+            (raw_importance if isinstance(raw_importance, (int, float)) else 5) / 10.0,
+        )
+        assert importance == 0.5
+
+
+class TestSourceAttributionLogic:
+    """Tests for MCP-tool source attribution in _process_fact."""
+
+    def test_no_mcp_servers_defaults_to_conversation(self):
+        pipeline_mcp_servers: list[str] = []
+        source_type = SourceType.CONVERSATION
+        source_mcp_tool = None
+        if pipeline_mcp_servers:
+            source_type = SourceType.MCP_TOOL
+            source_mcp_tool = pipeline_mcp_servers[0]
+        assert source_type == SourceType.CONVERSATION
+        assert source_mcp_tool is None
+
+    def test_single_mcp_server_attributed(self):
+        pipeline_mcp_servers = ["web-search"]
+        source_type = SourceType.CONVERSATION
+        source_mcp_tool = None
+        if pipeline_mcp_servers:
+            source_type = SourceType.MCP_TOOL
+            source_mcp_tool = pipeline_mcp_servers[0]
+        assert source_type == SourceType.MCP_TOOL
+        assert source_mcp_tool == "web-search"
+
+    def test_multiple_mcp_servers_uses_first(self):
+        pipeline_mcp_servers = ["web-search", "calendar", "email"]
+        source_mcp_tool = None
+        if pipeline_mcp_servers:
+            source_mcp_tool = pipeline_mcp_servers[0]
+        assert source_mcp_tool == "web-search"

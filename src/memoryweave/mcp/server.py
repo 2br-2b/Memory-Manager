@@ -17,6 +17,7 @@ from typing import Any, Optional
 from uuid import UUID
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import Tool
 
 from memoryweave.config import get_settings
@@ -42,8 +43,6 @@ from memoryweave.storage.qdrant import QdrantStore
 from memoryweave.storage.tag_cache import TagCache
 
 logger = logging.getLogger("memoryweave.mcp")
-
-from mcp.server.transport_security import TransportSecuritySettings
 
 mcp = FastMCP(
     "memoryweave",
