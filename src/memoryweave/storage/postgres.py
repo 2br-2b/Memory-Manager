@@ -20,6 +20,7 @@ import mmh3
 
 from memoryweave.config import PostgresSettings
 from memoryweave.models import (
+    ApiKeyRecord,
     ClarificationQuestion,
     EpisodicEntry,
     IngestionJob,
@@ -1276,6 +1277,93 @@ class PostgresStore:
                 """,
                 memory_id, cap, delta,
             )
+
+    # ─────────────────────────────────────────────────────────────
+    # API keys
+    # ─────────────────────────────────────────────────────────────
+
+    async def create_api_key(
+        self,
+        name: str,
+        user_id: str,
+        key_hash: str,
+        key_prefix: str,
+    ) -> ApiKeyRecord:
+        async with self.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                INSERT INTO api_keys (name, user_id, key_hash, key_prefix)
+                VALUES ($1, $2, $3, $4)
+                RETURNING *
+                """,
+                name, user_id, key_hash, key_prefix,
+            )
+        return ApiKeyRecord(
+            id=row["id"],
+            name=row["name"],
+            user_id=row["user_id"],
+            key_prefix=row["key_prefix"],
+            created_at=row["created_at"],
+            last_used_at=row["last_used_at"],
+            revoked_at=row["revoked_at"],
+        )
+
+    async def list_api_keys(self, user_id: Optional[str] = None) -> list[ApiKeyRecord]:
+        async with self.acquire() as conn:
+            if user_id:
+                rows = await conn.fetch(
+                    "SELECT * FROM api_keys WHERE user_id=$1 ORDER BY created_at DESC",
+                    user_id,
+                )
+            else:
+                rows = await conn.fetch(
+                    "SELECT * FROM api_keys ORDER BY created_at DESC"
+                )
+        return [
+            ApiKeyRecord(
+                id=r["id"],
+                name=r["name"],
+                user_id=r["user_id"],
+                key_prefix=r["key_prefix"],
+                created_at=r["created_at"],
+                last_used_at=r["last_used_at"],
+                revoked_at=r["revoked_at"],
+            )
+            for r in rows
+        ]
+
+    async def revoke_api_key(self, key_id: UUID) -> bool:
+        async with self.acquire() as conn:
+            result = await conn.execute(
+                "UPDATE api_keys SET revoked_at=NOW() WHERE id=$1 AND revoked_at IS NULL",
+                key_id,
+            )
+        return result.split()[-1] != "0"
+
+    async def validate_api_key(self, key_hash: str) -> Optional[ApiKeyRecord]:
+        """Return the ApiKeyRecord if the hash matches an active key, else None.
+        Updates last_used_at as a side-effect."""
+        async with self.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE api_keys
+                SET last_used_at = NOW()
+                WHERE key_hash = $1 AND revoked_at IS NULL
+                RETURNING *
+                """,
+                key_hash,
+            )
+        if row is None:
+            return None
+        return ApiKeyRecord(
+            id=row["id"],
+            name=row["name"],
+            user_id=row["user_id"],
+            key_prefix=row["key_prefix"],
+            created_at=row["created_at"],
+            last_used_at=row["last_used_at"],
+            revoked_at=row["revoked_at"],
+        )
 
 
 # ─────────────────────────────────────────────────────────────

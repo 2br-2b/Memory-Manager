@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   AdminStats,
   AdminStatsSchema,
+  ApiKeyRecord,
+  ApiKeyRecordSchema,
   ApiTagsResponseSchema,
   ClarificationQuestion,
   ClarificationQuestionSchema,
@@ -17,6 +19,7 @@ import {
   QuestionsResponseSchema,
   TagNode,
 } from "../types/api";
+import { getStoredApiKey } from "../hooks/useApiKey";
 
 const API_BASE = (import.meta.env["VITE_API_BASE"] as string | undefined) ?? "";
 
@@ -24,16 +27,30 @@ const API_BASE = (import.meta.env["VITE_API_BASE"] as string | undefined) ?? "";
 
 async function request(path: string, options?: RequestInit): Promise<unknown> {
   const url = `${API_BASE}${path}`;
+  const apiKey = getStoredApiKey();
+  const authHeaders: Record<string, string> = apiKey
+    ? { Authorization: `Bearer ${apiKey}` }
+    : {};
   const res = await fetch(url, {
-    headers: { "Content-Type": "application/json", ...(options?.headers ?? {}) },
+    headers: { "Content-Type": "application/json", ...authHeaders, ...(options?.headers ?? {}) },
     ...options,
   });
+  if (res.status === 401) {
+    // Bubble up as a typed error so the app can show the login screen
+    throw new AuthError(res.status);
+  }
   if (!res.ok) {
     const text = await res.text().catch(() => res.statusText);
     throw new Error(`${res.status} ${res.statusText}: ${text}`);
   }
   if (res.status === 204) return undefined;
   return res.json();
+}
+
+export class AuthError extends Error {
+  constructor(public status: number) {
+    super("Authentication required");
+  }
 }
 
 // Parse raw API data through a Zod schema; throw with a clear message on mismatch.
@@ -186,4 +203,42 @@ export async function getConsolidationStatus(): Promise<{ last_run: string | nul
 
 export async function triggerConsolidation(): Promise<void> {
   await request("/api/v1/admin/consolidate", { method: "POST" });
+}
+
+// ── Auth ──────────────────────────────────────────────────────────────────────
+
+export async function getAuthMode(): Promise<{ mode: "none" | "api_key" }> {
+  const raw = await request("/api/v1/auth/mode");
+  return raw as { mode: "none" | "api_key" };
+}
+
+export async function listApiKeys(userId?: string): Promise<ApiKeyRecord[]> {
+  const sp = new URLSearchParams();
+  if (userId) sp.set("user_id", userId);
+  const qs = sp.toString() ? `?${sp.toString()}` : "";
+  const raw = await request(`/api/v1/admin/api-keys${qs}`);
+  return parse(z.array(ApiKeyRecordSchema), raw);
+}
+
+export interface CreateApiKeyRequest {
+  name: string;
+  user_id: string;
+}
+
+export interface CreateApiKeyResponse {
+  key: string;
+  record: ApiKeyRecord;
+}
+
+export async function createApiKey(body: CreateApiKeyRequest): Promise<CreateApiKeyResponse> {
+  const raw = await request("/api/v1/admin/api-keys", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  const result = raw as { key: string; record: unknown };
+  return { key: result.key, record: parse(ApiKeyRecordSchema, result.record) };
+}
+
+export async function revokeApiKey(keyId: string): Promise<void> {
+  await request(`/api/v1/admin/api-keys/${keyId}`, { method: "DELETE" });
 }

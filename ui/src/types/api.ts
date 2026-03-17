@@ -165,3 +165,17 @@ export interface CreateTagRequest {
 export interface MergeTagRequest {
   into_path: string;
 }
+
+// ── API Keys ──────────────────────────────────────────────────────────────────
+
+export const ApiKeyRecordSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  user_id: z.string(),
+  key_prefix: z.string(),
+  created_at: z.string(),
+  last_used_at: z.string().nullable(),
+  revoked_at: z.string().nullable(),
+});
+
+export type ApiKeyRecord = z.infer<typeof ApiKeyRecordSchema>;

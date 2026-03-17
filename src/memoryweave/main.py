@@ -14,10 +14,14 @@ import structlog
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
+from memoryweave.auth import AuthMiddleware
 from memoryweave.config import get_settings, Settings
 from memoryweave.jobs.worker import IngestionWorker, periodic_qdrant_resync
 from memoryweave.llm.pipeline import PipelineLLMProvider
 from memoryweave.models import (
+    ApiKeyCreateRequest,
+    ApiKeyCreateResponse,
+    ApiKeyRecord,
     IngestTurnRequest,
     IngestTurnResponse,
     MemoryListResponse,
@@ -207,7 +211,12 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_methods=["*"],
-    allow_headers=["*"],
+    allow_headers=["*", "Authorization", "X-Api-Key"],
+    allow_credentials=True,
+)
+app.add_middleware(
+    AuthMiddleware,
+    get_postgres=lambda: state.postgres if hasattr(state, "postgres") else None,
 )
 
 # Build MCP ASGI app (lazy-initialises session_manager) and mount at /mcp.
@@ -220,6 +229,12 @@ app.mount("/mcp", _mcp_asgi_app)
 # ─────────────────────────────────────────────────────────────
 # Health
 # ─────────────────────────────────────────────────────────────
+
+@app.get("/api/v1/auth/mode", tags=["auth"])
+async def auth_mode():
+    """Return the current auth mode. Always public — used by the dashboard to decide whether to show the login screen."""
+    return {"mode": state.settings.auth.mode}
+
 
 @app.get("/health", tags=["health"])
 async def health():
@@ -553,6 +568,41 @@ async def delete_user(user_id: str):
     await state.qdrant.delete_collection(user_id)
     result = await state.postgres.delete_user_data(user_id)
     return {"deleted": True, **result}
+
+
+# ─────────────────────────────────────────────────────────────
+# API key management
+# ─────────────────────────────────────────────────────────────
+
+@app.post("/api/v1/admin/api-keys", response_model=ApiKeyCreateResponse, tags=["admin"])
+async def create_api_key(request: ApiKeyCreateRequest):
+    """Generate a new API key bound to a user_id. The plaintext key is returned once."""
+    from memoryweave.auth import generate_api_key
+    plaintext, key_hash = generate_api_key()
+    key_prefix = plaintext[:10]
+    record = await state.postgres.create_api_key(
+        name=request.name,
+        user_id=request.user_id,
+        key_hash=key_hash,
+        key_prefix=key_prefix,
+    )
+    return ApiKeyCreateResponse(key=plaintext, record=record)
+
+
+@app.get("/api/v1/admin/api-keys", response_model=list[ApiKeyRecord], tags=["admin"])
+async def list_api_keys(user_id: Optional[str] = Query(None)):
+    """List all API keys (optionally filtered by user_id)."""
+    return await state.postgres.list_api_keys(user_id=user_id)
+
+
+@app.delete("/api/v1/admin/api-keys/{key_id}", tags=["admin"])
+async def revoke_api_key(key_id: str):
+    """Revoke an API key by its ID."""
+    from uuid import UUID
+    success = await state.postgres.revoke_api_key(UUID(key_id))
+    if not success:
+        raise HTTPException(status_code=404, detail="Key not found or already revoked")
+    return {"revoked": True}
 
 
 @app.get("/api/v1/admin/consolidate/status", tags=["admin"])

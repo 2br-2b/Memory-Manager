@@ -4,20 +4,23 @@ import {
   Brain,
   GitMerge,
   HelpCircle,
+  Key,
   LayoutDashboard,
   Loader2,
+  LogOut,
   Network,
   Play,
 } from "lucide-react";
 import { NavLink, Outlet } from "react-router-dom";
 import { getConsolidationStatus, triggerConsolidation } from "../api/client";
-import { useUserIdContext } from "../App";
+import { useUserIdContext, useAuthContext } from "../App";
 
 const navItems = [
   { to: "/memories", label: "Memories", icon: Brain },
   { to: "/tags", label: "Tags", icon: GitMerge },
   { to: "/graph", label: "Graph", icon: Network },
   { to: "/questions", label: "Questions", icon: HelpCircle },
+  { to: "/api-keys", label: "API Keys", icon: Key },
   { to: "/docs", label: "API Docs", icon: BookOpen },
 ];
 
@@ -34,6 +37,7 @@ function formatRelative(iso: string | null): string {
 
 export default function Layout() {
   const { userId, setUserId } = useUserIdContext();
+  const { apiKey, clearApiKey } = useAuthContext();
 
   const statusQuery = useQuery({
     queryKey: ["consolidation-status"],
@@ -131,6 +135,19 @@ export default function Layout() {
             placeholder="user id"
           />
         </div>
+
+        {/* Sign out (only shown when authenticated with a key) */}
+        {apiKey && (
+          <div className="px-3 pb-4">
+            <button
+              onClick={clearApiKey}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-gray-500 hover:text-gray-200 hover:bg-gray-800 transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign out
+            </button>
+          </div>
+        )}
       </aside>
 
       {/* Main content */}

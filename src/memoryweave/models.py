@@ -377,4 +377,32 @@ class UserStats(BaseModel):
     total_bytes_ingested: int = 0
 
 
+# ─────────────────────────────────────────────────────────────
+# API key management
+# ─────────────────────────────────────────────────────────────
+
+class ApiKeyRecord(BaseModel):
+    id: UUID
+    name: str
+    user_id: str
+    key_prefix: str            # first 8 chars of the plaintext key, for display
+    created_at: datetime
+    last_used_at: Optional[datetime] = None
+    revoked_at: Optional[datetime] = None
+
+    @property
+    def is_active(self) -> bool:
+        return self.revoked_at is None
+
+
+class ApiKeyCreateRequest(BaseModel):
+    name: str
+    user_id: str
+
+
+class ApiKeyCreateResponse(BaseModel):
+    key: str                   # plaintext — shown ONCE, never stored
+    record: ApiKeyRecord
+
+
 # Models are defined in dependency order — no rebuild needed
