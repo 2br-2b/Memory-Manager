@@ -26,13 +26,19 @@ export default function ApiDocs() {
           deepLinking
           docExpansion="list"
           requestInterceptor={(req) => {
-            // Inject user_id into every request that doesn't already have one
             try {
               const url = new URL(req.url);
+              // Rewrite any direct-to-API requests to go through Vite's proxy
+              // so they work in dev without CORS issues and hit the right port.
+              if (url.origin !== window.location.origin) {
+                url.host = window.location.host;
+                url.protocol = window.location.protocol;
+              }
+              // Inject user_id if not already present
               if (!url.searchParams.has("user_id")) {
                 url.searchParams.set("user_id", userId);
-                req.url = url.toString();
               }
+              req.url = url.toString();
             } catch {
               // non-parseable URL — leave untouched
             }

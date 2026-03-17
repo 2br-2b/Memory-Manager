@@ -1,135 +1,294 @@
-/* Dark-theme overrides for Swagger UI to match MemoryWeave's gray-900 palette */
+/* ============================================================
+   MemoryWeave dark-theme overrides for swagger-ui-react
+   Palette:
+     bg-base    #111827  (gray-900)
+     bg-raised  #1f2937  (gray-800)
+     bg-subtle  #0f172a  (slate-900)
+     border     #374151  (gray-700)
+     text-hi    #f3f4f6  (gray-100)
+     text-mid   #d1d5db  (gray-300)
+     text-lo    #6b7280  (gray-500)
+     accent     #6366f1  (indigo-500)
+   ============================================================ */
 
-.swagger-wrapper .swagger-ui {
-  background: #111827; /* gray-900 */
-  color: #e5e7eb;       /* gray-200 */
-  font-family: inherit;
+/* ── Reset / base ─────────────────────────────────────────── */
+.swagger-wrapper .swagger-ui,
+.swagger-wrapper .swagger-ui *,
+.swagger-wrapper .swagger-ui *::before,
+.swagger-wrapper .swagger-ui *::after {
+  box-sizing: border-box;
 }
 
-/* Top bar */
+.swagger-wrapper .swagger-ui {
+  background: #111827;
+  color: #d1d5db;
+  font-family: inherit;
+  font-size: 13px;
+}
+
+/* Hide default topbar */
 .swagger-wrapper .swagger-ui .topbar { display: none; }
 
-/* Info block */
-.swagger-wrapper .swagger-ui .info { margin: 24px 0 12px; }
-.swagger-wrapper .swagger-ui .info .title { color: #f3f4f6; font-size: 1.5rem; }
-.swagger-wrapper .swagger-ui .info p,
-.swagger-wrapper .swagger-ui .info li,
-.swagger-wrapper .swagger-ui .info a { color: #9ca3af; }
-
-/* Scheme container */
+/* ── Wrapper / scheme container ───────────────────────────── */
+.swagger-wrapper .swagger-ui .swagger-container { background: #111827; }
 .swagger-wrapper .swagger-ui .scheme-container {
   background: #1f2937;
   border-bottom: 1px solid #374151;
-  padding: 12px 20px;
   box-shadow: none;
+  padding: 12px 20px;
 }
 
-/* Operation blocks */
+/* ── Info block ───────────────────────────────────────────── */
+.swagger-wrapper .swagger-ui .info { margin: 24px 0 8px; }
+.swagger-wrapper .swagger-ui .info .title,
+.swagger-wrapper .swagger-ui .info h1,
+.swagger-wrapper .swagger-ui .info h2 { color: #f3f4f6; }
+.swagger-wrapper .swagger-ui .info p,
+.swagger-wrapper .swagger-ui .info li,
+.swagger-wrapper .swagger-ui .info a,
+.swagger-wrapper .swagger-ui .info .description { color: #9ca3af; }
+
+/* ── Tag groups ───────────────────────────────────────────── */
+.swagger-wrapper .swagger-ui .opblock-tag-section { margin-bottom: 8px; }
+.swagger-wrapper .swagger-ui .opblock-tag {
+  background: transparent;
+  border-bottom: 1px solid #374151 !important;
+  color: #f3f4f6 !important;
+  padding: 8px 0;
+}
+.swagger-wrapper .swagger-ui .opblock-tag:hover { background: #1f2937 !important; }
+.swagger-wrapper .swagger-ui .opblock-tag small { color: #6b7280 !important; }
+.swagger-wrapper .swagger-ui .expand-operation svg { fill: #6b7280; }
+
+/* ── Operation blocks ─────────────────────────────────────── */
 .swagger-wrapper .swagger-ui .opblock {
-  background: #1f2937;
+  background: #1f2937 !important;
   border: 1px solid #374151 !important;
-  border-radius: 10px;
-  margin-bottom: 8px;
+  border-radius: 8px;
+  margin-bottom: 6px;
+  box-shadow: none !important;
 }
-.swagger-wrapper .swagger-ui .opblock.opblock-get    { border-left: 3px solid #60a5fa !important; }
-.swagger-wrapper .swagger-ui .opblock.opblock-post   { border-left: 3px solid #34d399 !important; }
-.swagger-wrapper .swagger-ui .opblock.opblock-patch  { border-left: 3px solid #fbbf24 !important; }
-.swagger-wrapper .swagger-ui .opblock.opblock-delete { border-left: 3px solid #f87171 !important; }
 
+/* Method colour strips — muted to suit dark bg */
+.swagger-wrapper .swagger-ui .opblock.opblock-get    { border-left: 3px solid #3b82f6 !important; }
+.swagger-wrapper .swagger-ui .opblock.opblock-post   { border-left: 3px solid #10b981 !important; }
+.swagger-wrapper .swagger-ui .opblock.opblock-patch  { border-left: 3px solid #f59e0b !important; }
+.swagger-wrapper .swagger-ui .opblock.opblock-put    { border-left: 3px solid #8b5cf6 !important; }
+.swagger-wrapper .swagger-ui .opblock.opblock-delete { border-left: 3px solid #ef4444 !important; }
+
+/* Summary row */
 .swagger-wrapper .swagger-ui .opblock-summary {
   background: transparent !important;
+  border: none !important;
 }
-.swagger-wrapper .swagger-ui .opblock-summary-description,
-.swagger-wrapper .swagger-ui .opblock-summary-path,
-.swagger-wrapper .swagger-ui .opblock-summary-path__deprecated {
-  color: #d1d5db !important;
-}
-.swagger-wrapper .swagger-ui .opblock-tag {
-  border-bottom: 1px solid #374151;
-  color: #f3f4f6;
-}
-.swagger-wrapper .swagger-ui .opblock-tag:hover { background: #1f2937; }
+.swagger-wrapper .swagger-ui .opblock-summary:hover { background: #273445 !important; }
 
-/* Expanded body */
-.swagger-wrapper .swagger-ui .opblock-body,
-.swagger-wrapper .swagger-ui .tab-header,
-.swagger-wrapper .swagger-ui .opblock-description-wrapper,
-.swagger-wrapper .swagger-ui .response-col_description,
-.swagger-wrapper .swagger-ui .parameters-container {
-  background: #111827;
+/* HTTP method badge */
+.swagger-wrapper .swagger-ui .opblock-summary-method {
+  border-radius: 4px;
+  min-width: 62px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
+.swagger-wrapper .swagger-ui .opblock-get    .opblock-summary-method { background: #1d4ed8 !important; color: #bfdbfe !important; }
+.swagger-wrapper .swagger-ui .opblock-post   .opblock-summary-method { background: #065f46 !important; color: #6ee7b7 !important; }
+.swagger-wrapper .swagger-ui .opblock-patch  .opblock-summary-method { background: #78350f !important; color: #fde68a !important; }
+.swagger-wrapper .swagger-ui .opblock-put    .opblock-summary-method { background: #4c1d95 !important; color: #ddd6fe !important; }
+.swagger-wrapper .swagger-ui .opblock-delete .opblock-summary-method { background: #7f1d1d !important; color: #fca5a5 !important; }
+
+/* Path + description text */
+.swagger-wrapper .swagger-ui .opblock-summary-path,
+.swagger-wrapper .swagger-ui .opblock-summary-path span,
+.swagger-wrapper .swagger-ui .opblock-summary-path__deprecated { color: #d1d5db !important; }
+.swagger-wrapper .swagger-ui .opblock-summary-description { color: #9ca3af !important; }
+
+/* ── Expanded body ────────────────────────────────────────── */
+.swagger-wrapper .swagger-ui .opblock-body { background: #111827 !important; }
+.swagger-wrapper .swagger-ui .opblock-description-wrapper,
+.swagger-wrapper .swagger-ui .opblock-description-wrapper p { color: #9ca3af; }
+
+/* ── Tabs (Parameters / Try it out) ──────────────────────── */
+.swagger-wrapper .swagger-ui .tab { background: transparent; }
+.swagger-wrapper .swagger-ui .tab li,
+.swagger-wrapper .swagger-ui .tab li a {
+  color: #9ca3af !important;
+  border: none !important;
+  background: transparent !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+.swagger-wrapper .swagger-ui .tab li.active,
+.swagger-wrapper .swagger-ui .tab li.active a {
+  color: #e5e7eb !important;
+  border-bottom: 2px solid #6366f1 !important;
+  background: transparent !important;
+}
+.swagger-wrapper .swagger-ui .tab-header {
+  background: #1f2937 !important;
+  border-bottom: 1px solid #374151;
+}
+
+/* ── Parameters container ────────────────────────────────── */
+.swagger-wrapper .swagger-ui .parameters-container,
+.swagger-wrapper .swagger-ui .parameters-col_description { background: transparent; }
+.swagger-wrapper .swagger-ui .parameters-container h4,
+.swagger-wrapper .swagger-ui .parameters-container .parameter__name { color: #93c5fd; }
+.swagger-wrapper .swagger-ui .parameter__type  { color: #6ee7b7; }
+.swagger-wrapper .swagger-ui .parameter__in    { color: #a78bfa; font-style: italic; }
+.swagger-wrapper .swagger-ui .parameter__deprecated { color: #f87171; }
 
 /* Tables */
+.swagger-wrapper .swagger-ui table { border-collapse: collapse; width: 100%; }
 .swagger-wrapper .swagger-ui table thead tr td,
 .swagger-wrapper .swagger-ui table thead tr th {
-  background: #1f2937;
-  color: #9ca3af;
-  border-bottom: 1px solid #374151;
+  background: #1f2937 !important;
+  color: #9ca3af !important;
+  border-bottom: 1px solid #374151 !important;
+  padding: 8px 10px;
 }
-.swagger-wrapper .swagger-ui table tbody tr td { color: #d1d5db; }
-.swagger-wrapper .swagger-ui .parameter__name { color: #93c5fd; }
-.swagger-wrapper .swagger-ui .parameter__type { color: #6ee7b7; }
-
-/* Code / pre blocks */
-.swagger-wrapper .swagger-ui .highlight-code pre,
-.swagger-wrapper .swagger-ui .microlight {
-  background: #0f172a !important;
-  color: #94a3b8;
-  border-radius: 6px;
+.swagger-wrapper .swagger-ui table tbody tr td {
+  color: #d1d5db;
+  border-bottom: 1px solid #1f2937;
+  padding: 8px 10px;
+  background: transparent;
 }
+.swagger-wrapper .swagger-ui table tbody tr { background: transparent !important; }
+.swagger-wrapper .swagger-ui .col_header { color: #9ca3af !important; }
 
-/* Inputs */
+/* ── Request body ─────────────────────────────────────────── */
+.swagger-wrapper .swagger-ui .body-param-options,
+.swagger-wrapper .swagger-ui .body-param__text { color: #9ca3af; }
+.swagger-wrapper .swagger-ui .opblock-section-header {
+  background: #1f2937 !important;
+  border-bottom: 1px solid #374151 !important;
+  box-shadow: none !important;
+}
+.swagger-wrapper .swagger-ui .opblock-section-header h4,
+.swagger-wrapper .swagger-ui .opblock-section-header label { color: #d1d5db !important; }
+
+/* ── Inputs / textarea / select ───────────────────────────── */
+.swagger-wrapper .swagger-ui input,
 .swagger-wrapper .swagger-ui input[type=text],
 .swagger-wrapper .swagger-ui input[type=password],
+.swagger-wrapper .swagger-ui input[type=email],
 .swagger-wrapper .swagger-ui textarea,
 .swagger-wrapper .swagger-ui select {
   background: #1f2937 !important;
   border: 1px solid #374151 !important;
+  border-radius: 6px !important;
   color: #e5e7eb !important;
-  border-radius: 6px;
+  outline: none !important;
 }
-.swagger-wrapper .swagger-ui input[type=text]:focus,
-.swagger-wrapper .swagger-ui textarea:focus {
+.swagger-wrapper .swagger-ui input:focus,
+.swagger-wrapper .swagger-ui textarea:focus,
+.swagger-wrapper .swagger-ui select:focus {
   border-color: #6366f1 !important;
-  outline: none;
+  box-shadow: 0 0 0 1px #6366f144 !important;
 }
+.swagger-wrapper .swagger-ui select option { background: #1f2937; color: #e5e7eb; }
 
-/* Buttons */
+/* ── Buttons ──────────────────────────────────────────────── */
 .swagger-wrapper .swagger-ui .btn {
-  background: #374151;
-  color: #e5e7eb;
-  border: 1px solid #4b5563;
-  border-radius: 6px;
+  background: #374151 !important;
+  border: 1px solid #4b5563 !important;
+  border-radius: 6px !important;
+  color: #d1d5db !important;
+  box-shadow: none !important;
+  outline: none !important;
+  transition: background 0.15s;
 }
-.swagger-wrapper .swagger-ui .btn:hover { background: #4b5563; }
+.swagger-wrapper .swagger-ui .btn:hover { background: #4b5563 !important; color: #f3f4f6 !important; }
+.swagger-wrapper .swagger-ui .btn:focus { outline: none !important; box-shadow: none !important; }
+
 .swagger-wrapper .swagger-ui .btn.execute {
-  background: #4f46e5;
-  border-color: #4338ca;
-  color: #fff;
+  background: #4f46e5 !important;
+  border-color: #4338ca !important;
+  color: #fff !important;
 }
-.swagger-wrapper .swagger-ui .btn.execute:hover { background: #4338ca; }
+.swagger-wrapper .swagger-ui .btn.execute:hover { background: #4338ca !important; }
+
+.swagger-wrapper .swagger-ui .btn.try-out__btn {
+  background: transparent !important;
+  border: 1px solid #374151 !important;
+  color: #9ca3af !important;
+}
+.swagger-wrapper .swagger-ui .btn.try-out__btn:hover { border-color: #6366f1 !important; color: #a5b4fc !important; }
+.swagger-wrapper .swagger-ui .btn.try-out__btn.cancel { border-color: #7f1d1d !important; color: #fca5a5 !important; }
+
 .swagger-wrapper .swagger-ui .btn.authorize {
-  background: transparent;
-  border: 1px solid #34d399;
-  color: #34d399;
+  background: transparent !important;
+  border: 1px solid #374151 !important;
+  color: #9ca3af !important;
+}
+.swagger-wrapper .swagger-ui .btn.authorize svg { fill: #9ca3af; }
+.swagger-wrapper .swagger-ui .btn.authorize:hover { border-color: #6366f1 !important; color: #a5b4fc !important; }
+
+/* ── Responses ────────────────────────────────────────────── */
+.swagger-wrapper .swagger-ui .responses-wrapper { background: transparent; }
+.swagger-wrapper .swagger-ui .responses-table { background: transparent; }
+.swagger-wrapper .swagger-ui .response-col_status { color: #6ee7b7; font-weight: 600; }
+.swagger-wrapper .swagger-ui .response-col_links  { color: #9ca3af; }
+.swagger-wrapper .swagger-ui .response-col_description * { color: #d1d5db; }
+.swagger-wrapper .swagger-ui .response { background: transparent; }
+
+/* Live response */
+.swagger-wrapper .swagger-ui .live-responses-table .response-col_status { color: #86efac; }
+.swagger-wrapper .swagger-ui .request-url { color: #9ca3af; background: #0f172a; border-radius: 6px; padding: 6px 10px; }
+.swagger-wrapper .swagger-ui .curl-command { color: #9ca3af; background: #0f172a; }
+
+/* ── Code / pre ───────────────────────────────────────────── */
+.swagger-wrapper .swagger-ui pre,
+.swagger-wrapper .swagger-ui .microlight,
+.swagger-wrapper .swagger-ui .highlight-code pre {
+  background: #0f172a !important;
+  color: #94a3b8 !important;
+  border: 1px solid #1e293b !important;
+  border-radius: 6px !important;
+  font-size: 12px;
+}
+.swagger-wrapper .swagger-ui code { background: #0f172a; color: #94a3b8; padding: 1px 4px; border-radius: 4px; }
+
+/* Copy button inside code blocks */
+.swagger-wrapper .swagger-ui .copy-to-clipboard { background: #1f2937; border: 1px solid #374151; border-radius: 4px; }
+.swagger-wrapper .swagger-ui .copy-to-clipboard button { color: #9ca3af; }
+
+/* ── Models section ───────────────────────────────────────── */
+.swagger-wrapper .swagger-ui section.models {
+  background: #1f2937 !important;
+  border: 1px solid #374151 !important;
+  border-radius: 8px;
+}
+.swagger-wrapper .swagger-ui section.models h4,
+.swagger-wrapper .swagger-ui section.models h5 { color: #f3f4f6 !important; }
+.swagger-wrapper .swagger-ui .model-container { background: #111827 !important; }
+.swagger-wrapper .swagger-ui .model-box { background: #0f172a !important; border-radius: 4px; }
+.swagger-wrapper .swagger-ui .model { color: #d1d5db !important; }
+.swagger-wrapper .swagger-ui .model .property { color: #93c5fd; }
+.swagger-wrapper .swagger-ui .prop-type  { color: #6ee7b7 !important; }
+.swagger-wrapper .swagger-ui .prop-format { color: #a78bfa !important; }
+.swagger-wrapper .swagger-ui .model-toggle { filter: invert(0.6); }
+.swagger-wrapper .swagger-ui .model-title { color: #e5e7eb !important; }
+
+/* ── Links & misc text ────────────────────────────────────── */
+.swagger-wrapper .swagger-ui a { color: #818cf8; text-decoration: none; }
+.swagger-wrapper .swagger-ui a:hover { color: #a5b4fc; }
+.swagger-wrapper .swagger-ui .markdown p,
+.swagger-wrapper .swagger-ui .markdown li { color: #9ca3af; }
+.swagger-wrapper .swagger-ui hr { border-color: #374151; }
+.swagger-wrapper .swagger-ui svg { fill: currentColor; }
+
+/* Arrow / chevron icons */
+.swagger-wrapper .swagger-ui .arrow { fill: #6b7280; }
+.swagger-wrapper .swagger-ui .expand-operation { background: transparent; }
+
+/* Loading spinner */
+.swagger-wrapper .swagger-ui .loading-container .loading::after {
+  border-color: #6366f1 transparent #6366f1 transparent;
 }
 
-/* Response codes */
-.swagger-wrapper .swagger-ui .response-col_status { color: #6ee7b7; font-weight: 600; }
-
-/* Models section */
-.swagger-wrapper .swagger-ui section.models { background: #1f2937; border: 1px solid #374151; border-radius: 10px; }
-.swagger-wrapper .swagger-ui section.models h4 { color: #f3f4f6; }
-.swagger-wrapper .swagger-ui .model-box { background: #111827; }
-.swagger-wrapper .swagger-ui .model { color: #d1d5db; }
-.swagger-wrapper .swagger-ui .prop-type { color: #93c5fd; }
-.swagger-wrapper .swagger-ui .prop-format { color: #6ee7b7; }
-
-/* Links */
-.swagger-wrapper .swagger-ui a { color: #818cf8; }
-.swagger-wrapper .swagger-ui a:hover { color: #a5b4fc; }
-
-/* Misc */
-.swagger-wrapper .swagger-ui .markdown p { color: #9ca3af; }
-.swagger-wrapper .swagger-ui hr { border-color: #374151; }
-.swagger-wrapper .swagger-ui .loading-container .loading::after { border-color: #6366f1 transparent #6366f1 transparent; }
+/* ── Scrollbar ────────────────────────────────────────────── */
+.swagger-wrapper ::-webkit-scrollbar { width: 6px; height: 6px; }
+.swagger-wrapper ::-webkit-scrollbar-track { background: #111827; }
+.swagger-wrapper ::-webkit-scrollbar-thumb { background: #374151; border-radius: 3px; }
+.swagger-wrapper ::-webkit-scrollbar-thumb:hover { background: #4b5563; }

@@ -12,6 +12,8 @@ export default defineConfig(({ mode }) => {
       proxy: {
         "/api": { target: apiBase, changeOrigin: true },
         "/openapi.json": { target: apiBase, changeOrigin: true },
+        "/health": { target: apiBase, changeOrigin: true },
+        "/ready": { target: apiBase, changeOrigin: true },
       },
     },
     build: {
