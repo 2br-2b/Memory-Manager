@@ -1,6 +1,6 @@
 # MemoryWeave TODO
 
-Current status: **Stage 5 in progress**. Core REST API, retrieval pipeline, storage, job queue, LLM ingestion pipeline, tag consolidation, MCP server (14 tools), pipeline MCP tool plugins (Stage 2c), full consolidation improvements (Stage 3), tag merge subtree rules, contradiction check during retag, question-answer detection in ingestion (Stage 4.5), auto-answer via pipeline MCP, and full management UI (Stage 4) are all production-ready. Remaining work is ops hardening (Stage 5).
+Current status: **Stage 5 in progress**. Core REST API, retrieval pipeline, storage, job queue, LLM ingestion pipeline, tag consolidation, MCP server (14 tools), pipeline MCP tool plugins (Stage 2c), full consolidation improvements (Stage 3), tag merge subtree rules, contradiction check during retag, question-answer detection in ingestion (Stage 4.5), auto-answer via pipeline MCP, full management UI (Stage 4), and auth system (API key + proxy/authentik mode, ownership enforcement, StrEnum types) are all production-ready. Remaining work is ops hardening (Stage 5).
 
 ---
 
