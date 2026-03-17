@@ -22,11 +22,14 @@ import mmh3
 from memoryweave.config import PostgresSettings
 from memoryweave.models import (
     ApiKeyRecord,
+    ApiKeyScope,
     ClarificationQuestion,
     EpisodicEntry,
     IngestionJob,
+    MemoryFilterStatus,
     MemoryPatch,
     MemoryRecord,
+    MemorySortOrder,
     QuestionStatus,
     TagNode,
     TagTree,
@@ -310,11 +313,11 @@ class PostgresStore:
     async def list_memories(
         self,
         user_id: str,
-        status: str = "valid",
+        status: MemoryFilterStatus = MemoryFilterStatus.VALID,
         memory_types: Optional[list[str]] = None,
         tags: Optional[list[str]] = None,
         q: Optional[str] = None,
-        sort: str = "recent",
+        sort: MemorySortOrder = MemorySortOrder.RECENT,
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[MemoryRecord], int]:
@@ -322,9 +325,9 @@ class PostgresStore:
         params: list[Any] = [user_id]
         p = 2
 
-        if status == "valid":
+        if status == MemoryFilterStatus.VALID:
             conditions.append("is_valid=TRUE")
-        elif status == "invalid":
+        elif status == MemoryFilterStatus.INVALID:
             conditions.append("is_valid=FALSE")
 
         if memory_types:
@@ -344,9 +347,9 @@ class PostgresStore:
 
         where = " AND ".join(conditions)
         order = {
-            "recent": "last_accessed DESC",
-            "importance": "importance DESC",
-            "created": "created_at DESC",
+            MemorySortOrder.RECENT: "last_accessed DESC",
+            MemorySortOrder.IMPORTANCE: "importance DESC",
+            MemorySortOrder.CREATED: "created_at DESC",
         }.get(sort, "last_accessed DESC")
 
         offset = (page - 1) * page_size
@@ -1331,7 +1334,7 @@ class PostgresStore:
         user_id: str,
         key_hash: str,
         key_prefix: str,
-        scope: str = "user",
+        scope: ApiKeyScope = ApiKeyScope.USER,
     ) -> ApiKeyRecord:
         async with self.acquire() as conn:
             row = await conn.fetchrow(

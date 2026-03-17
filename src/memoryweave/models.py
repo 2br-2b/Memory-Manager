@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Literal, Optional
+from typing import Any, Optional
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
@@ -83,6 +83,37 @@ class QuestionStatus(str, Enum):
     ANSWERED = "answered"
     DISMISSED = "dismissed"
     AUTO_ANSWERED = "auto_answered"
+
+
+class TurnRole(str, Enum):
+    USER = "user"
+    ASSISTANT = "assistant"
+    SYSTEM = "system"
+
+
+class JobStatus(str, Enum):
+    QUEUED = "queued"
+    PROCESSING = "processing"
+    DONE = "done"
+    FAILED = "failed"
+    PARTIAL = "partial"
+
+
+class MemoryFilterStatus(str, Enum):
+    VALID = "valid"
+    INVALID = "invalid"
+    ALL = "all"
+
+
+class MemorySortOrder(str, Enum):
+    RECENT = "recent"
+    IMPORTANCE = "importance"
+    CREATED = "created"
+
+
+class ApiKeyScope(str, Enum):
+    USER = "user"
+    ADMIN = "admin"
 
 
 # ─────────────────────────────────────────────────────────────
@@ -199,7 +230,7 @@ class EpisodicEntry(BaseModel):
     user_id: str
     session_id: str
     turn_index: int
-    role: Literal["user", "assistant", "system"]
+    role: TurnRole
     content: str
     timestamp: datetime
     entropy_score: float = 0.0
@@ -243,7 +274,7 @@ class IngestionJob(BaseModel):
     user_id: str
     session_id: Optional[str] = None
     priority: int = Field(default=2, ge=1, le=3)   # 1=high, 2=normal, 3=low
-    status: Literal["queued", "processing", "done", "failed", "partial"] = "queued"
+    status: JobStatus = JobStatus.QUEUED
     payload: dict[str, Any] = Field(default_factory=dict)
     turns_submitted: int = 0
     turns_processed: int = 0
@@ -264,7 +295,7 @@ class IngestTurnRequest(BaseModel):
     user_id: str
     session_id: str
     turn_index: Optional[int] = None   # auto-increments if omitted
-    role: Literal["user", "assistant", "system"]
+    role: TurnRole
     content: str
     timestamp: Optional[datetime] = None
     source_type: str = "conversation"
@@ -304,11 +335,11 @@ class RetrieveResponse(BaseModel):
 
 class MemoryListRequest(BaseModel):
     user_id: str
-    status: Literal["valid", "invalid", "all"] = "valid"
+    status: MemoryFilterStatus = MemoryFilterStatus.VALID
     memory_types: Optional[list[str]] = None
     tags: Optional[list[str]] = None
     q: Optional[str] = None
-    sort: Literal["recent", "importance", "created"] = "recent"
+    sort: MemorySortOrder = MemorySortOrder.RECENT
     page: int = 1
     page_size: int = 20
 
@@ -386,7 +417,7 @@ class ApiKeyRecord(BaseModel):
     name: str
     user_id: str
     key_prefix: str            # first 10 chars of the plaintext key, for display
-    scope: Literal["user", "admin"] = "user"
+    scope: ApiKeyScope = ApiKeyScope.USER
     created_at: datetime
     last_used_at: Optional[datetime] = None
     revoked_at: Optional[datetime] = None
@@ -399,7 +430,7 @@ class ApiKeyRecord(BaseModel):
 class ApiKeyCreateRequest(BaseModel):
     name: str
     user_id: str
-    scope: Literal["user", "admin"] = "user"
+    scope: ApiKeyScope = ApiKeyScope.USER
 
 
 class ApiKeyCreateResponse(BaseModel):

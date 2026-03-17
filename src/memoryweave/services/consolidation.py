@@ -31,6 +31,7 @@ from memoryweave.config import ConsolidationSettings
 from memoryweave.llm.base import LLMProvider
 from memoryweave.models import (
     ClarificationQuestion,
+    MemoryFilterStatus,
     MemoryRecord,
     MemoryScope,
     MemoryType,
@@ -593,7 +594,7 @@ class ConsolidationService:
         """
         memories, _ = await self.postgres.list_memories(
             user_id=user_id,
-            status="valid",
+            status=MemoryFilterStatus.VALID,
             page_size=50,
         )
         session_state = [

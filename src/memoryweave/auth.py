@@ -1,14 +1,16 @@
 """
 Authentication helpers and middleware for MemoryWeave.
 
-Two layers:
-  1. Env-var master keys (MEMORYWEAVE_AUTH__API_KEYS) — bootstrap / admin access.
-  2. DB-stored keys (api_keys table) — per-user keys generated from the dashboard.
-
-When auth.mode == "none", all requests pass through.
+Three modes (MEMORYWEAVE_AUTH__MODE):
+  none     — no auth; all requests pass through with admin scope (local dev).
+  api_key  — all protected paths require a valid mw- key (env-var master or DB-stored).
+  proxy    — trust the header named by MEMORYWEAVE_AUTH__PROXY_HEADER (injected by an
+             upstream reverse proxy such as authentik). If that header is absent the
+             request falls through to normal mw- key validation, so MCP/API clients that
+             bypass the proxy can still authenticate with a MemoryWeave-issued key.
 
 After successful validation the middleware sets two attributes on request.state:
-  - auth_user_id (str | None)  — the user_id bound to the key, or None for master keys
+  - auth_user_id (str | None)  — the user_id bound to the key/header, or None for master keys
   - auth_scope   (str)         — "admin" for master keys and admin-scoped DB keys, else "user"
 
 Route handlers that operate on user data MUST call require_own_user() to enforce
@@ -20,6 +22,7 @@ import hashlib
 import hmac
 import secrets
 from collections.abc import Callable
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
@@ -30,6 +33,18 @@ from starlette.types import ASGIApp
 
 if TYPE_CHECKING:
     from memoryweave.storage.postgres import PostgresStore
+
+
+class AuthMode(StrEnum):
+    NONE = "none"
+    API_KEY = "api_key"
+    PROXY = "proxy"
+
+
+class AuthScope(StrEnum):
+    NONE = "none"
+    USER = "user"
+    ADMIN = "admin"
 
 # Paths that are always public (no auth required)
 _PUBLIC_PREFIXES = (
@@ -54,6 +69,19 @@ def hash_key(key: str) -> str:
     return hashlib.blake2b(key.encode(), digest_size=32).hexdigest()
 
 
+def extract_proxy_uid(request: Request, header_name: str) -> str | None:
+    """Return the value of the configured proxy identity header, or None if absent or blank."""
+    return request.headers.get(header_name, "").strip() or None
+
+
+def _proxy_scope(request: Request, proxy_admin_group: str | None) -> AuthScope:
+    """Return AuthScope.ADMIN if proxy_admin_group is set and present in X-authentik-groups, else USER."""
+    if proxy_admin_group is None:
+        return AuthScope.USER
+    groups = request.headers.get("X-authentik-groups", "").split("|")
+    return AuthScope.ADMIN if proxy_admin_group in groups else AuthScope.USER
+
+
 def extract_token(request: Request) -> str | None:
     """Extract the bearer token or X-Api-Key value from a request. Public for testability."""
     auth = request.headers.get("Authorization", "")
@@ -65,7 +93,7 @@ def extract_token(request: Request) -> str | None:
 
 def require_own_user(request: Request, user_id: str) -> None:
     """Raise 403 if the authenticated caller does not own user_id (admin scope bypasses)."""
-    if getattr(request.state, "auth_scope", "user") == "admin":
+    if getattr(request.state, "auth_scope", AuthScope.USER) == AuthScope.ADMIN:
         return
     auth_user_id: str | None = getattr(request.state, "auth_user_id", None)
     if auth_user_id is None or auth_user_id != user_id:
@@ -74,7 +102,7 @@ def require_own_user(request: Request, user_id: str) -> None:
 
 def require_admin(request: Request) -> None:
     """Raise 403 if the authenticated caller does not have admin scope."""
-    if getattr(request.state, "auth_scope", "user") != "admin":
+    if getattr(request.state, "auth_scope", AuthScope.USER) != AuthScope.ADMIN:
         raise HTTPException(status_code=403, detail="Admin access required")
 
 
@@ -102,14 +130,23 @@ class AuthMiddleware(BaseHTTPMiddleware):
         for prefix in _PUBLIC_PREFIXES:
             if path == prefix or path.startswith(prefix + "/") or path.startswith(prefix + "?"):
                 request.state.auth_user_id = None
-                request.state.auth_scope = "none"
+                request.state.auth_scope = AuthScope.NONE
                 return await call_next(request)
 
         settings = get_settings()
-        if settings.auth.mode == "none":
+        if settings.auth.mode == AuthMode.NONE:
             request.state.auth_user_id = None
-            request.state.auth_scope = "admin"  # no-auth mode: full access
+            request.state.auth_scope = AuthScope.ADMIN  # no-auth mode: full access
             return await call_next(request)
+
+        if settings.auth.mode == AuthMode.PROXY:
+            assert settings.auth.proxy_header is not None  # enforced by AuthSettings.model_post_init
+            uid = extract_proxy_uid(request, settings.auth.proxy_header)
+            if uid is not None:
+                request.state.auth_user_id = uid
+                request.state.auth_scope = _proxy_scope(request, settings.auth.proxy_admin_group)
+                return await call_next(request)
+            # Proxy header absent — fall through to mw- key validation below
 
         token = extract_token(request)
         if token is None:
@@ -119,7 +156,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         for master_key in settings.auth.api_keys:
             if hmac.compare_digest(token, master_key):
                 request.state.auth_user_id = None
-                request.state.auth_scope = "admin"
+                request.state.auth_scope = AuthScope.ADMIN
                 return await call_next(request)
 
         # Check DB-stored keys
@@ -129,7 +166,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             record = await postgres.validate_api_key(key_hash)
             if record is not None:
                 request.state.auth_user_id = record.user_id
-                request.state.auth_scope = record.scope
+                request.state.auth_scope = AuthScope(record.scope)
                 return await call_next(request)
 
         return JSONResponse({"detail": "Invalid API key"}, status_code=401)

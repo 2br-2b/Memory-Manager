@@ -15,10 +15,12 @@ from memoryweave.config import IngestionSettings
 from memoryweave.llm.base import LLMProvider
 from memoryweave.models import (
     ClarificationQuestion,
+    ContradictionStrategy,
     EpisodicEntry,
     EpistemologicalStatus,
     IngestionJob,
     IngestTurnRequest,
+    JobStatus,
     MemoryCategory,
     MemoryRecord,
     MemoryScope,
@@ -184,7 +186,7 @@ class IngestionService:
                 request.user_id, request.session_id, turn_index, score,
             )
         else:
-            job.status = "done"
+            job.status = JobStatus.DONE
             job.completed_at = datetime.now(timezone.utc)
             await self.postgres.enqueue_job(job)
             await self.postgres.complete_job(job.id, 0)
@@ -539,7 +541,7 @@ class IngestionService:
 
             for item in contradiction_list:
                 old_id = UUID(str(item["memory_id"]))
-                if self.settings.contradiction_strategy == "invalidate_old":
+                if self.settings.contradiction_strategy == ContradictionStrategy.INVALIDATE_OLD:
                     await self.postgres.invalidate_memory(old_id)
                     logger.info(
                         "Memory invalidated (contradiction) [invalidated=%s reason=%s]",

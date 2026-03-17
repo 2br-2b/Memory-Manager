@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from typing import Literal, Optional
+from typing import Optional
 
 import structlog
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from memoryweave.auth import AuthMiddleware, require_admin, require_own_user
-from memoryweave.config import get_settings, Settings
+from memoryweave.config import get_settings, LogFormat, Settings
 from memoryweave.jobs.worker import IngestionWorker, periodic_qdrant_resync
 from memoryweave.llm.pipeline import PipelineLLMProvider
 from memoryweave.models import (
@@ -24,7 +24,10 @@ from memoryweave.models import (
     ApiKeyRecord,
     IngestTurnRequest,
     IngestTurnResponse,
+    JobStatus,
+    MemoryFilterStatus,
     MemoryListResponse,
+    MemorySortOrder,
     MemoryPatch,
     MemoryRecord,
     RetrieveRequest,
@@ -300,7 +303,7 @@ async def ingest_turn(request: IngestTurnRequest, http_request: Request):
     return IngestTurnResponse(
         job_id=job.id,
         status=job.status,
-        skipped=job.status == "done" and job.facts_extracted == 0,
+        skipped=job.status == JobStatus.DONE and job.facts_extracted == 0,
     )
 
 
@@ -345,11 +348,11 @@ async def retrieve(request: RetrieveRequest, http_request: Request):
 async def list_memories(
     http_request: Request,
     user_id: str = Query(...),
-    status: str = Query("valid"),
+    status: MemoryFilterStatus = Query(MemoryFilterStatus.VALID),
     memory_types: Optional[str] = Query(None, description="Comma-separated"),
     tags: Optional[str] = Query(None, description="Comma-separated"),
     q: Optional[str] = Query(None),
-    sort: Literal["recent", "importance", "created"] = Query("recent"),
+    sort: MemorySortOrder = Query(MemorySortOrder.RECENT),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ):
@@ -690,7 +693,7 @@ def _configure_logging(settings: Settings) -> None:
     import logging
     level = getattr(logging, settings.logging.level.upper(), logging.INFO)
 
-    if settings.logging.format == "json":
+    if settings.logging.format == LogFormat.JSON:
         structlog.configure(
             processors=[
                 structlog.stdlib.filter_by_level,

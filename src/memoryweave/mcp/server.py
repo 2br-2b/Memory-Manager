@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
-from typing import Any, Literal, Optional
+from typing import Any, Optional
 from uuid import UUID
 
 from mcp.server.fastmcp import FastMCP
@@ -24,9 +24,13 @@ from memoryweave.llm.pipeline import PipelineLLMProvider
 from memoryweave.migrations import run_migrations
 from memoryweave.models import (
     IngestTurnRequest,
+    JobStatus,
+    MemoryFilterStatus,
     MemoryPatch,
     MemoryScope,
+    MemorySortOrder,
     RetrieveFilters,
+    TurnRole,
 )
 from memoryweave.processing.embedding import make_embedding_provider
 from memoryweave.processing.reranker import CrossEncoderReranker
@@ -151,7 +155,7 @@ async def tool_remember_turn(args: dict[str, Any], ctx: AppContext) -> str:
         source_mcp_tool=args.get("source_mcp_tool"),
     )
     response = await ctx.ingestion_service.enqueue_turn(req)
-    if response.status == "done":
+    if response.status == JobStatus.DONE:
         return f"Turn recorded (skipped — low entropy or duplicate). job_id={response.id}"
     return f"Turn queued for extraction. job_id={response.id}"
 
@@ -199,7 +203,7 @@ async def tool_memory_store(args: dict[str, Any], ctx: AppContext) -> str:
     req = IngestTurnRequest(
         user_id=args["user_id"],
         session_id=args.get("session_id") or "_direct",
-        role="user",
+        role=TurnRole.USER,
         content=text,
         source_type=args.get("source_type") or "conversation",
         source_mcp_tool=args.get("source_mcp_tool"),
@@ -218,8 +222,8 @@ async def tool_memory_context(args: dict[str, Any], ctx: AppContext) -> str:
 
     all_by_importance, _ = await ctx.postgres.list_memories(
         user_id=user_id,
-        status="valid",
-        sort="importance",
+        status=MemoryFilterStatus.VALID,
+        sort=MemorySortOrder.IMPORTANCE,
         page_size=25,
     )
     pinned = [m for m in all_by_importance if m.pinned]
@@ -238,8 +242,8 @@ async def tool_memory_context(args: dict[str, Any], ctx: AppContext) -> str:
     if session_id:
         recent_turns, _ = await ctx.postgres.list_memories(
             user_id=user_id,
-            status="valid",
-            sort="recent",
+            status=MemoryFilterStatus.VALID,
+            sort=MemorySortOrder.RECENT,
             page_size=20,
         )
         session_mems = [
@@ -742,7 +746,7 @@ async def dispatch(tool_name: str, args: dict[str, Any], ctx: AppContext) -> Any
 async def remember_turn(
     user_id: str,
     session_id: str,
-    role: Literal["user", "assistant", "system"],
+    role: TurnRole,
     content: str,
     turn_index: Optional[int] = None,
     source_type: str = "conversation",

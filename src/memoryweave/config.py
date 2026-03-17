@@ -11,9 +11,23 @@ Examples:
 """
 from __future__ import annotations
 
-from typing import Literal, Optional
+from enum import StrEnum
+from typing import Optional
+
+from memoryweave.auth import AuthMode
+from memoryweave.models import ContradictionStrategy
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class EmbeddingProviderType(StrEnum):
+    OPENAI_COMPAT = "openai_compat"
+    SENTENCE_TRANSFORMERS = "sentence_transformers"
+
+
+class LogFormat(StrEnum):
+    JSON = "json"
+    TEXT = "text"
 
 
 class PostgresSettings(BaseSettings):
@@ -67,7 +81,7 @@ class EmbeddingSettings(BaseSettings):
     """
     model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_EMBEDDING__")
 
-    provider: Literal["openai_compat", "sentence_transformers"] = "openai_compat"
+    provider: EmbeddingProviderType = EmbeddingProviderType.OPENAI_COMPAT
     base_url: str = "http://localhost:11434/v1"
     api_key: str = "none"
     model: str = "nomic-embed-text"
@@ -88,7 +102,7 @@ class IngestionSettings(BaseSettings):
 
     entropy_threshold: float = 0.35
     max_facts_per_turn: int = 10
-    contradiction_strategy: Literal["invalidate_old", "flag_conflict", "keep_both"] = "invalidate_old"
+    contradiction_strategy: ContradictionStrategy = ContradictionStrategy.INVALIDATE_OLD
     async_workers: int = 4
     queue_poll_interval_ms: int = 500
 
@@ -158,14 +172,23 @@ class PipelineMCPSettings(BaseSettings):
 class AuthSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_AUTH__")
 
-    mode: Literal["api_key", "none"] = "none"
+    mode: AuthMode = AuthMode.NONE
     api_keys: list[str] = Field(default_factory=list)
     allowed_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173", "http://localhost:5174"])
+    # proxy mode settings — proxy_header is required when mode=proxy (no default by design)
+    proxy_header: Optional[str] = None
+    proxy_admin_group: Optional[str] = None
+
+    def model_post_init(self, __context: object) -> None:
+        if self.mode == "proxy" and self.proxy_header is None:
+            raise ValueError(
+                "MEMORYWEAVE_AUTH__PROXY_HEADER is required when MEMORYWEAVE_AUTH__MODE=proxy"
+            )
 
 
 class LoggingSettings(BaseModel):
     level: str = "INFO"
-    format: Literal["json", "text"] = "text"
+    format: LogFormat = LogFormat.TEXT
     trace_llm_calls: bool = False
 
 

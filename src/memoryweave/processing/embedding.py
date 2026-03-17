@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from more_itertools import chunked
 from openai import AsyncOpenAI
 
-from memoryweave.config import EmbeddingSettings
+from memoryweave.config import EmbeddingProviderType, EmbeddingSettings
 
 
 class EmbeddingProvider(ABC):
@@ -101,6 +101,6 @@ class SentenceTransformerEmbeddingProvider(EmbeddingProvider):
 
 
 def make_embedding_provider(settings: EmbeddingSettings) -> EmbeddingProvider:
-    if settings.provider == "sentence_transformers":
+    if settings.provider == EmbeddingProviderType.SENTENCE_TRANSFORMERS:
         return SentenceTransformerEmbeddingProvider(settings)
     return OpenAICompatEmbeddingProvider(settings)

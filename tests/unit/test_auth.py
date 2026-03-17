@@ -189,8 +189,10 @@ class TestRequireAdmin:
 # ─────────────────────────────────────────────────────────────
 
 def _make_app_and_patch(
-    mode: Literal["api_key", "none"] = "api_key",
+    mode: Literal["api_key", "none", "proxy"] = "api_key",
     master_keys: list[str] | None = None,
+    proxy_header: str | None = None,
+    proxy_admin_group: str | None = None,
 ) -> tuple[TestClient, AbstractContextManager[Any]]:
     """Return (TestClient, mock_patch) — caller must use mock_patch as a context manager."""
     from memoryweave.auth import AuthMiddleware
@@ -213,7 +215,12 @@ def _make_app_and_patch(
     _ = public
 
     settings = mock.MagicMock(spec=Settings)
-    settings.auth = AuthSettings(mode=mode, api_keys=master_keys or [])
+    settings.auth = AuthSettings(
+        mode=mode,
+        api_keys=master_keys or [],
+        proxy_header=proxy_header,
+        proxy_admin_group=proxy_admin_group,
+    )
 
     patch = mock.patch("memoryweave.config.get_settings", return_value=settings)
     return TestClient(app, raise_server_exceptions=True), patch
@@ -261,3 +268,125 @@ class TestAuthMiddleware:
             resp = client.get("/api/v1/test", headers={"Authorization": "Bearer bearer-master"})
         assert resp.status_code == 200
         assert resp.json()["auth_scope"] == "admin"
+
+
+# ─────────────────────────────────────────────────────────────
+# extract_proxy_uid
+# ─────────────────────────────────────────────────────────────
+
+class TestExtractProxyUid:
+    def test_returns_header_value(self):
+        req = _make_request({"X-authentik-uid": "user-abc-123"})
+        assert _auth.extract_proxy_uid(req, "X-authentik-uid") == "user-abc-123"
+
+    def test_returns_none_when_header_absent(self):
+        req = _make_request({})
+        assert _auth.extract_proxy_uid(req, "X-authentik-uid") is None
+
+    def test_returns_none_for_whitespace_only(self):
+        req = _make_request({"X-authentik-uid": "   "})
+        assert _auth.extract_proxy_uid(req, "X-authentik-uid") is None
+
+    def test_custom_header_name(self):
+        req = _make_request({"X-Remote-User": "uid-xyz"})
+        assert _auth.extract_proxy_uid(req, "X-Remote-User") == "uid-xyz"
+
+
+# ─────────────────────────────────────────────────────────────
+# AuthMiddleware — proxy mode
+# ─────────────────────────────────────────────────────────────
+
+class TestAuthMiddlewareProxyMode:
+    def test_proxy_header_sets_user_scope(self):
+        client, patch = _make_app_and_patch(mode="proxy", proxy_header="X-authentik-uid")
+        with patch:
+            resp = client.get("/api/v1/test", headers={"X-authentik-uid": "uid-abc"})
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["auth_user_id"] == "uid-abc"
+        assert data["auth_scope"] == "user"
+
+    def test_header_absent_falls_back_to_master_key(self):
+        client, patch = _make_app_and_patch(mode="proxy", proxy_header="X-authentik-uid", master_keys=["my-key"])
+        with patch:
+            resp = client.get("/api/v1/test", headers={"X-Api-Key": "my-key"})
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["auth_scope"] == "admin"
+        assert data["auth_user_id"] is None
+
+    def test_header_absent_no_key_returns_401(self):
+        client, patch = _make_app_and_patch(mode="proxy", proxy_header="X-authentik-uid")
+        with patch:
+            resp = client.get("/api/v1/test")
+        assert resp.status_code == 401
+
+    def test_admin_group_grants_admin_scope(self):
+        client, patch = _make_app_and_patch(
+            mode="proxy", proxy_header="X-authentik-uid", proxy_admin_group="mw-admins"
+        )
+        with patch:
+            resp = client.get(
+                "/api/v1/test",
+                headers={"X-authentik-uid": "uid-admin", "X-authentik-groups": "mw-users|mw-admins|mw-devs"},
+            )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["auth_user_id"] == "uid-admin"
+        assert data["auth_scope"] == "admin"
+
+    def test_user_not_in_admin_group_gets_user_scope(self):
+        client, patch = _make_app_and_patch(
+            mode="proxy", proxy_header="X-authentik-uid", proxy_admin_group="mw-admins"
+        )
+        with patch:
+            resp = client.get(
+                "/api/v1/test",
+                headers={"X-authentik-uid": "uid-regular", "X-authentik-groups": "mw-users"},
+            )
+        assert resp.status_code == 200
+        assert resp.json()["auth_scope"] == "user"
+
+    def test_no_admin_group_configured_always_user_scope(self):
+        client, patch = _make_app_and_patch(mode="proxy", proxy_header="X-authentik-uid")
+        with patch:
+            resp = client.get(
+                "/api/v1/test",
+                headers={"X-authentik-uid": "uid-x", "X-authentik-groups": "super-admins"},
+            )
+        assert resp.status_code == 200
+        assert resp.json()["auth_scope"] == "user"
+
+    def test_proxy_header_takes_precedence_over_api_key(self):
+        client, patch = _make_app_and_patch(
+            mode="proxy", proxy_header="X-authentik-uid", master_keys=["my-key"]
+        )
+        with patch:
+            resp = client.get(
+                "/api/v1/test",
+                headers={"X-authentik-uid": "uid-user", "X-Api-Key": "my-key"},
+            )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["auth_user_id"] == "uid-user"
+        assert data["auth_scope"] == "user"
+
+    def test_group_substring_does_not_grant_admin(self):
+        # "admin" must not match "super-admin" or "not-admin-group"
+        client, patch = _make_app_and_patch(
+            mode="proxy", proxy_header="X-authentik-uid", proxy_admin_group="admin"
+        )
+        with patch:
+            resp = client.get(
+                "/api/v1/test",
+                headers={"X-authentik-uid": "uid-x", "X-authentik-groups": "super-admin|not-admin-group"},
+            )
+        assert resp.status_code == 200
+        assert resp.json()["auth_scope"] == "user"
+
+    def test_custom_proxy_header_name(self):
+        client, patch = _make_app_and_patch(mode="proxy", proxy_header="X-Remote-User")
+        with patch:
+            resp = client.get("/api/v1/test", headers={"X-Remote-User": "uid-custom"})
+        assert resp.status_code == 200
+        assert resp.json()["auth_user_id"] == "uid-custom"
