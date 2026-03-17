@@ -13,10 +13,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 from uuid import UUID
 
 from mcp.server.fastmcp import FastMCP
+from mcp.types import Tool
 
 from memoryweave.config import get_settings
 from memoryweave.llm.pipeline import PipelineLLMProvider
@@ -24,6 +25,7 @@ from memoryweave.migrations import run_migrations
 from memoryweave.models import (
     IngestTurnRequest,
     MemoryPatch,
+    MemoryScope,
     RetrieveFilters,
 )
 from memoryweave.processing.embedding import make_embedding_provider
@@ -64,11 +66,13 @@ _ctx_lock = asyncio.Lock()
 
 async def _get_ctx() -> AppContext:
     global _ctx
-    if _ctx is not None:
-        return _ctx
+    existing = _ctx
+    if existing is not None:
+        return existing
     async with _ctx_lock:
-        if _ctx is not None:
-            return _ctx
+        existing = _ctx
+        if existing is not None:
+            return existing
 
         settings = get_settings()
 
@@ -132,37 +136,19 @@ async def _get_ctx() -> AppContext:
 
 
 # ─────────────────────────────────────────────────────────────
-# Tools
+# Testable tool implementations
+# All accept (args: dict[str, Any], ctx: AppContext) → str
 # ─────────────────────────────────────────────────────────────
 
-@mcp.tool()
-async def remember_turn(
-    user_id: str,
-    session_id: str,
-    role: Literal["user", "assistant", "system"],
-    content: str,
-    turn_index: Optional[int] = None,
-    source_type: str = "conversation",
-    source_mcp_tool: Optional[str] = None,
-) -> str:
-    """Record a conversation turn for long-term memory extraction.
-
-    Call this for EVERY user message and EVERY assistant response —
-    the memory system handles filtering and extraction automatically.
-    Do not pre-filter; let the system decide what is worth storing.
-    turn_index is optional and auto-increments if omitted.
-
-    role must be one of: user, assistant, system.
-    """
-    ctx = await _get_ctx()
+async def tool_remember_turn(args: dict[str, Any], ctx: AppContext) -> str:
     req = IngestTurnRequest(
-        user_id=user_id,
-        session_id=session_id,
-        turn_index=turn_index,
-        role=role,
-        content=content,
-        source_type=source_type,
-        source_mcp_tool=source_mcp_tool,
+        user_id=args["user_id"],
+        session_id=args["session_id"],
+        turn_index=args.get("turn_index"),
+        role=args["role"],
+        content=args["content"],
+        source_type=args.get("source_type", "conversation"),
+        source_mcp_tool=args.get("source_mcp_tool"),
     )
     response = await ctx.ingestion_service.enqueue_turn(req)
     if response.status == "done":
@@ -170,34 +156,18 @@ async def remember_turn(
     return f"Turn queued for extraction. job_id={response.id}"
 
 
-@mcp.tool()
-async def memory_retrieve(
-    user_id: str,
-    query: str,
-    top_k: int = 10,
-    tags: Optional[list[str]] = None,
-    session_id: Optional[str] = None,
-    system_context: Optional[str] = None,
-    include_invalid: bool = False,
-) -> str:
-    """Search long-term memory for context relevant to the current query.
-
-    Call this before responding to any substantive question about the user.
-    Filtering by a tag automatically includes all sub-tags.
-
-    tags: filter to memories under these tag paths.
-    session_id: required to include session-scoped memories.
-    system_context: current system/app (e.g. claude-code) — boosts memories tagged context.system.*.
-    """
-    ctx = await _get_ctx()
+async def tool_memory_retrieve(args: dict[str, Any], ctx: AppContext) -> str:
+    tags: Optional[list[str]] = args.get("tags")
     filters: Optional[RetrieveFilters] = RetrieveFilters(tags=tags) if tags else None
+    session_id: Optional[str] = args.get("session_id")
+    system_context: Optional[str] = args.get("system_context")
 
     response = await ctx.retrieval_service.retrieve(
-        user_id=user_id,
-        query=query,
-        top_k=top_k,
+        user_id=args["user_id"],
+        query=args["query"],
+        top_k=args.get("top_k", 10),
         filters=filters,
-        include_invalid=include_invalid,
+        include_invalid=args.get("include_invalid", False),
     )
 
     block = response.context_block
@@ -212,28 +182,11 @@ async def memory_retrieve(
     return block
 
 
-@mcp.tool()
-async def memory_store(
-    user_id: str,
-    content: str,
-    importance: float = 0.5,
-    is_opinion: bool = False,
-    pinned: bool = False,
-    session_id: Optional[str] = None,
-    source_type: Optional[str] = None,
-    source_mcp_tool: Optional[str] = None,
-) -> str:
-    """Store a new fact in long-term memory.
-
-    Use when the user shares something that should be remembered across conversations.
-    Resolve all pronouns and relative dates before storing.
-    If the fact is an opinion or belief, set is_opinion=true.
-    If it is critical identity info (like a name), set pinned=true.
-
-    content: fully resolved fact — no pronouns, no relative dates.
-    importance: 0.0–1.0, default 0.5.
-    """
-    ctx = await _get_ctx()
+async def tool_memory_store(args: dict[str, Any], ctx: AppContext) -> str:
+    content: str = args["content"]
+    pinned: bool = args.get("pinned", False)
+    is_opinion: bool = args.get("is_opinion", False)
+    importance: float = args.get("importance", 0.5)
 
     text = content
     if pinned:
@@ -244,31 +197,23 @@ async def memory_store(
         text = f"[IMPORTANT] {content}"
 
     req = IngestTurnRequest(
-        user_id=user_id,
-        session_id=session_id or "_direct",
+        user_id=args["user_id"],
+        session_id=args.get("session_id") or "_direct",
         role="user",
         content=text,
-        source_type=source_type or "conversation",
-        source_mcp_tool=source_mcp_tool,
+        source_type=args.get("source_type") or "conversation",
+        source_mcp_tool=args.get("source_mcp_tool"),
     )
     response = await ctx.ingestion_service.enqueue_turn(req)
     return f"Memory queued for extraction and storage. job_id={response.id}"
 
 
-@mcp.tool()
-async def memory_context(
-    user_id: str,
-    session_id: Optional[str] = None,
-    system_context: Optional[str] = None,
-    max_tokens: int = 1500,
-) -> str:
-    """Get a formatted context block for injecting into a system prompt at session start.
+async def tool_memory_context(args: dict[str, Any], ctx: AppContext) -> str:
+    user_id: str = args["user_id"]
+    session_id: Optional[str] = args.get("session_id")
+    system_context: Optional[str] = args.get("system_context")
+    max_tokens: int = args.get("max_tokens", 1500)
 
-    Returns pinned memories, recent high-importance facts, and any pending clarification
-    questions you should ask the user when natural.
-    Call this once at the start of every session.
-    """
-    ctx = await _get_ctx()
     lines: list[str] = ["## Memory Context"]
 
     all_by_importance, _ = await ctx.postgres.list_memories(
@@ -291,7 +236,6 @@ async def memory_context(
             lines.append(f"- {m.content}")
 
     if session_id:
-        from memoryweave.models import MemoryScope
         recent_turns, _ = await ctx.postgres.list_memories(
             user_id=user_id,
             status="valid",
@@ -326,21 +270,11 @@ async def memory_context(
     return block
 
 
-@mcp.tool()
-async def memory_get(
-    memory_id: str,
-    include_history: bool = False,
-) -> str:
-    """Fetch a specific memory by ID, including its full temporal history.
-
-    memory_id: UUID of the memory.
-    include_history: if true, returns previous versions and what it superseded.
-    """
-    ctx = await _get_ctx()
-    uid = UUID(memory_id)
+async def tool_memory_get(args: dict[str, Any], ctx: AppContext) -> str:
+    uid = UUID(args["memory_id"])
     memory = await ctx.postgres.get_memory(uid)
     if memory is None:
-        return f"Memory {memory_id} not found."
+        return f"Memory {args['memory_id']} not found."
 
     lines = [
         f"ID: {memory.id}",
@@ -356,7 +290,7 @@ async def memory_get(
         f"Source: {memory.source_type}" + (f" ({memory.source_mcp_tool})" if memory.source_mcp_tool else ""),
     ]
 
-    if include_history:
+    if args.get("include_history"):
         history = await ctx.postgres.get_memory_history(uid)
         if len(history) > 1:
             lines.append(f"\nHistory ({len(history)} versions):")
@@ -367,41 +301,18 @@ async def memory_get(
     return "\n".join(lines)
 
 
-@mcp.tool()
-async def memory_pin(memory_id: str) -> str:
-    """Pin a memory so it is always included in context regardless of recency or query.
-
-    Use for critical identity facts (name, occupation, key preferences) that should always be in context.
-    """
-    ctx = await _get_ctx()
-    uid = UUID(memory_id)
-    updated = await ctx.postgres.patch_memory(uid, MemoryPatch(pinned=True))
+async def tool_memory_set_pin(args: dict[str, Any], ctx: AppContext, *, pinned: bool) -> str:
+    uid = UUID(args["memory_id"])
+    updated = await ctx.postgres.patch_memory(uid, MemoryPatch(pinned=pinned))
     if updated is None:
-        return f"Memory {memory_id} not found."
-    return f"Memory {memory_id} pinned."
+        return f"Memory {args['memory_id']} not found."
+    action = "pinned" if pinned else "unpinned"
+    return f"Memory {args['memory_id']} {action}."
 
 
-@mcp.tool()
-async def memory_unpin(memory_id: str) -> str:
-    """Remove the pin from a memory, allowing it to be subject to normal temporal decay."""
-    ctx = await _get_ctx()
-    uid = UUID(memory_id)
-    updated = await ctx.postgres.patch_memory(uid, MemoryPatch(pinned=False))
-    if updated is None:
-        return f"Memory {memory_id} not found."
-    return f"Memory {memory_id} unpinned."
-
-
-@mcp.tool()
-async def memory_get_questions(user_id: str, limit: int = 5) -> str:
-    """Get clarification questions the memory system needs answered.
-
-    These are ambiguities or gaps the system detected and could not resolve automatically.
-    Ask them naturally during conversation when the topic comes up — do not read them as a list.
-    After the user answers, call remember_turn with their answer.
-    """
-    ctx = await _get_ctx()
-    questions = await ctx.postgres.get_pending_questions(user_id)
+async def tool_memory_get_questions(args: dict[str, Any], ctx: AppContext) -> str:
+    limit: int = args.get("limit", 5)
+    questions = await ctx.postgres.get_pending_questions(args["user_id"])
     questions = questions[:limit]
 
     if not questions:
@@ -421,79 +332,33 @@ async def memory_get_questions(user_id: str, limit: int = 5) -> str:
     return "\n".join(lines)
 
 
-@mcp.tool()
-async def conversation_search(
-    user_id: str,
-    query: str,
-    session_id: Optional[str] = None,
-    date_from: Optional[str] = None,
-    date_to: Optional[str] = None,
-    top_k: int = 10,
-) -> str:
-    """Search raw conversation history.
-
-    Use when the user asks about a specific past conversation or wants verbatim context
-    (e.g. 'what exactly did I say about X?', 'show me our conversation from last week').
-
-    date_from / date_to: ISO-8601 dates to narrow the search window.
-    session_id: restrict to a specific session.
-    """
-    ctx = await _get_ctx()
-
-    conditions: list[str] = ["user_id = (SELECT id FROM users WHERE external_id = $1)"]
-    params: list[object] = [user_id]
-    idx = 2
-
-    if session_id:
-        conditions.append(f"session_id = ${idx}")
-        params.append(session_id)
-        idx += 1
-
-    if date_from:
-        conditions.append(f"timestamp >= ${idx}::timestamptz")
-        params.append(date_from)
-        idx += 1
-
-    if date_to:
-        conditions.append(f"timestamp <= ${idx}::timestamptz")
-        params.append(date_to)
-        idx += 1
-
-    conditions.append(f"to_tsvector('english', content) @@ plainto_tsquery('english', ${idx})")
-    params.append(query)
-    idx += 1
-
-    where_clause = " AND ".join(conditions)
-    sql = (
-        f"SELECT role, content, session_id, timestamp, turn_index "
-        f"FROM episodic_log WHERE {where_clause} "
-        f"ORDER BY ts_rank(to_tsvector('english', content), plainto_tsquery('english', ${idx - 1})) DESC "
-        f"LIMIT ${idx}"
+async def tool_conversation_search(args: dict[str, Any], ctx: AppContext) -> str:
+    rows = await ctx.postgres.search_conversations(
+        user_id=args["user_id"],
+        query=args["query"],
+        session_id=args.get("session_id"),
+        date_from=args.get("date_from"),
+        date_to=args.get("date_to"),
+        top_k=args.get("top_k", 10),
     )
-    params.append(top_k)
 
-    async with ctx.postgres.acquire() as conn:
-        rows = await conn.fetch(sql, *params)
-
+    query = args["query"]
     if not rows:
         return f"No conversation history found matching '{query}'."
 
     lines = [f"Conversation search results for '{query}' ({len(rows)} turns):"]
     for row in rows:
-        ts = row["timestamp"].strftime("%Y-%m-%d %H:%M") if row["timestamp"] else "?"
-        lines.append(f"\n[{ts}] [{row['session_id']}] {row['role'].capitalize()}:")
-        lines.append(row["content"])
+        from datetime import datetime as _dt
+        raw_ts = row.get("timestamp")
+        ts = raw_ts.strftime("%Y-%m-%d %H:%M") if isinstance(raw_ts, _dt) else "?"
+        lines.append(f"\n[{ts}] [{row['session_id']}] {str(row['role']).capitalize()}:")
+        lines.append(str(row["content"]))
     return "\n".join(lines)
 
 
-@mcp.tool()
-async def memory_search_tags(query: str, include_deprecated: bool = False) -> str:
-    """Search the tag hierarchy by description.
-
-    Returns matching tag paths and their memory counts.
-    Use before memory_retrieve when you are unsure which tags apply.
-    """
-    ctx = await _get_ctx()
+async def tool_memory_search_tags(args: dict[str, Any], ctx: AppContext) -> str:
+    include_deprecated: bool = args.get("include_deprecated", False)
+    query: str = args["query"]
     tree = await ctx.postgres.load_full_tag_tree()
     query_lower = query.lower()
     query_words = set(query_lower.split())
@@ -521,18 +386,9 @@ async def memory_search_tags(query: str, include_deprecated: bool = False) -> st
     return "\n".join(lines)
 
 
-@mcp.tool()
-async def memory_list_tags(
-    include_deprecated: bool = False,
-    root: Optional[str] = None,
-) -> str:
-    """List all tags in the hierarchy with memory counts.
-
-    Returns the full tag tree ordered by path.
-    root: if provided, only return tags under this path (e.g. 'person').
-    include_deprecated: set true to also show deprecated/merged tags.
-    """
-    ctx = await _get_ctx()
+async def tool_memory_list_tags(args: dict[str, Any], ctx: AppContext) -> str:
+    include_deprecated: bool = args.get("include_deprecated", False)
+    root: Optional[str] = args.get("root")
     tree = await ctx.postgres.load_full_tag_tree()
 
     nodes = [
@@ -554,16 +410,9 @@ async def memory_list_tags(
     return "\n".join(lines)
 
 
-@mcp.tool()
-async def tag_create(path: str, description: str) -> str:
-    """Create a new tag in the hierarchy.
-
-    The parent tag must already exist. Max depth is 5 levels.
-    Do not create tags under source.* or context.system.* — those subtrees are managed automatically.
-
-    path: full dot-notation path, e.g. person.preferences.music.
-    """
-    ctx = await _get_ctx()
+async def tool_tag_create(args: dict[str, Any], ctx: AppContext) -> str:
+    path: str = args["path"]
+    description: str = args.get("description", "")
 
     if path.startswith("source.") or path.startswith("context.system."):
         return (
@@ -585,15 +434,9 @@ async def tag_create(path: str, description: str) -> str:
     return f"Tag created: {result['path']} — {description}"
 
 
-@mcp.tool()
-async def tag_merge(source_path: str, target_path: str) -> str:
-    """Merge one tag into another.
-
-    All memories tagged with source_path are re-tagged with target_path.
-    source_path is then deprecated.
-    Cannot merge source.* or context.system.* tags.
-    """
-    ctx = await _get_ctx()
+async def tool_tag_merge(args: dict[str, Any], ctx: AppContext) -> str:
+    source_path: str = args["source_path"]
+    target_path: str = args["target_path"]
 
     for p in (source_path, target_path):
         if p.startswith("source") or p.startswith("context.system"):
@@ -613,6 +456,505 @@ async def tag_merge(source_path: str, target_path: str) -> str:
     )
 
 
+async def tool_tag_rename(args: dict[str, Any], ctx: AppContext) -> str:
+    updated = await ctx.postgres.update_tag(path=args["path"], description=args.get("description", ""))
+    if updated is None:
+        return f"Tag '{args['path']}' not found."
+    return f"Tag '{args['path']}' description updated."
+
+
+# ─────────────────────────────────────────────────────────────
+# Dispatch table + list_tools (for unit testing)
+# ─────────────────────────────────────────────────────────────
+
+_TOOL_SCHEMAS: list[dict[str, Any]] = [
+    {
+        "name": "remember_turn",
+        "description": (
+            "Record a conversation turn for long-term memory extraction. "
+            "Call this for EVERY user message and EVERY assistant response — "
+            "the memory system handles filtering and extraction automatically."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "user_id": {"type": "string"},
+                "session_id": {"type": "string"},
+                "role": {"type": "string", "enum": ["user", "assistant", "system"]},
+                "content": {"type": "string"},
+                "turn_index": {"type": "integer"},
+                "source_type": {"type": "string"},
+                "source_mcp_tool": {"type": "string"},
+            },
+            "required": ["user_id", "session_id", "role", "content"],
+        },
+    },
+    {
+        "name": "memory_retrieve",
+        "description": (
+            "Search long-term memory for context relevant to the current query. "
+            "Call this before responding to any substantive question about the user."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "user_id": {"type": "string"},
+                "query": {"type": "string"},
+                "top_k": {"type": "integer"},
+                "tags": {"type": "array", "items": {"type": "string"}},
+                "session_id": {"type": "string"},
+                "system_context": {"type": "string"},
+                "include_invalid": {"type": "boolean"},
+            },
+            "required": ["user_id", "query"],
+        },
+    },
+    {
+        "name": "memory_store",
+        "description": (
+            "Store a new fact in long-term memory. "
+            "Resolve all pronouns and relative dates before storing."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "user_id": {"type": "string"},
+                "content": {"type": "string"},
+                "importance": {"type": "number"},
+                "is_opinion": {"type": "boolean"},
+                "pinned": {"type": "boolean"},
+                "session_id": {"type": "string"},
+                "source_type": {"type": "string"},
+                "source_mcp_tool": {"type": "string"},
+            },
+            "required": ["user_id", "content"],
+        },
+    },
+    {
+        "name": "memory_context",
+        "description": (
+            "Get a formatted context block for injecting into a system prompt at session start. "
+            "Returns pinned memories, recent high-importance facts, and pending clarification questions."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "user_id": {"type": "string"},
+                "session_id": {"type": "string"},
+                "system_context": {"type": "string"},
+                "max_tokens": {"type": "integer"},
+            },
+            "required": ["user_id"],
+        },
+    },
+    {
+        "name": "memory_get",
+        "description": "Fetch a specific memory by ID, including its full temporal history.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "memory_id": {"type": "string"},
+                "include_history": {"type": "boolean"},
+            },
+            "required": ["memory_id"],
+        },
+    },
+    {
+        "name": "memory_pin",
+        "description": (
+            "Pin a memory so it is always included in context regardless of recency or query. "
+            "Use for critical identity facts."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"memory_id": {"type": "string"}},
+            "required": ["memory_id"],
+        },
+    },
+    {
+        "name": "memory_unpin",
+        "description": "Remove the pin from a memory, allowing normal temporal decay.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"memory_id": {"type": "string"}},
+            "required": ["memory_id"],
+        },
+    },
+    {
+        "name": "memory_get_questions",
+        "description": (
+            "Get clarification questions the memory system needs answered. "
+            "Ask them naturally during conversation when the topic comes up."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "user_id": {"type": "string"},
+                "limit": {"type": "integer"},
+            },
+            "required": ["user_id"],
+        },
+    },
+    {
+        "name": "conversation_search",
+        "description": (
+            "Search raw conversation history. "
+            "Use when the user asks about a specific past conversation or wants verbatim context."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "user_id": {"type": "string"},
+                "query": {"type": "string"},
+                "session_id": {"type": "string"},
+                "date_from": {"type": "string"},
+                "date_to": {"type": "string"},
+                "top_k": {"type": "integer"},
+            },
+            "required": ["user_id", "query"],
+        },
+    },
+    {
+        "name": "memory_search_tags",
+        "description": (
+            "Search the tag hierarchy by description. "
+            "Use before memory_retrieve when you are unsure which tags apply."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "include_deprecated": {"type": "boolean"},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "tag_create",
+        "description": (
+            "Create a new tag in the hierarchy. "
+            "The parent tag must already exist. Max depth is 5 levels."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "description": {"type": "string"},
+            },
+            "required": ["path"],
+        },
+    },
+    {
+        "name": "tag_merge",
+        "description": "Merge one tag into another. All memories re-tagged; source deprecated.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "source_path": {"type": "string"},
+                "target_path": {"type": "string"},
+            },
+            "required": ["source_path", "target_path"],
+        },
+    },
+    {
+        "name": "tag_rename",
+        "description": "Update a tag's description.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "description": {"type": "string"},
+            },
+            "required": ["path"],
+        },
+    },
+]
+
+
+async def list_tools() -> list[Tool]:
+    """Return all tool definitions as MCP Tool objects. Used by tests."""
+    return [
+        Tool(
+            name=t["name"],
+            description=t["description"],
+            inputSchema=t["inputSchema"],
+        )
+        for t in _TOOL_SCHEMAS
+    ]
+
+
+async def dispatch(tool_name: str, args: dict[str, Any], ctx: AppContext) -> Any:
+    """Route a tool call to its implementation. Used by tests."""
+    match tool_name:
+        case "remember_turn":
+            return await tool_remember_turn(args, ctx)
+        case "memory_retrieve":
+            return await tool_memory_retrieve(args, ctx)
+        case "memory_store":
+            return await tool_memory_store(args, ctx)
+        case "memory_context":
+            return await tool_memory_context(args, ctx)
+        case "memory_get":
+            return await tool_memory_get(args, ctx)
+        case "memory_pin":
+            return await tool_memory_set_pin(args, ctx, pinned=True)
+        case "memory_unpin":
+            return await tool_memory_set_pin(args, ctx, pinned=False)
+        case "memory_get_questions":
+            return await tool_memory_get_questions(args, ctx)
+        case "conversation_search":
+            return await tool_conversation_search(args, ctx)
+        case "memory_search_tags":
+            return await tool_memory_search_tags(args, ctx)
+        case "memory_list_tags":
+            return await tool_memory_list_tags(args, ctx)
+        case "tag_create":
+            return await tool_tag_create(args, ctx)
+        case "tag_merge":
+            return await tool_tag_merge(args, ctx)
+        case "tag_rename":
+            return await tool_tag_rename(args, ctx)
+        case _:
+            raise ValueError(f"Unknown tool: {tool_name}")
+
+
+# ─────────────────────────────────────────────────────────────
+# MCP tool decorators (thin wrappers around tool_* functions)
+# ─────────────────────────────────────────────────────────────
+
+@mcp.tool()
+async def remember_turn(
+    user_id: str,
+    session_id: str,
+    role: Literal["user", "assistant", "system"],
+    content: str,
+    turn_index: Optional[int] = None,
+    source_type: str = "conversation",
+    source_mcp_tool: Optional[str] = None,
+) -> str:
+    """Record a conversation turn for long-term memory extraction.
+
+    Call this for EVERY user message and EVERY assistant response —
+    the memory system handles filtering and extraction automatically.
+    Do not pre-filter; let the system decide what is worth storing.
+    turn_index is optional and auto-increments if omitted.
+
+    role must be one of: user, assistant, system.
+    """
+    ctx = await _get_ctx()
+    return await tool_remember_turn(
+        {
+            "user_id": user_id, "session_id": session_id, "role": role,
+            "content": content, "turn_index": turn_index,
+            "source_type": source_type, "source_mcp_tool": source_mcp_tool,
+        },
+        ctx,
+    )
+
+
+@mcp.tool()
+async def memory_retrieve(
+    user_id: str,
+    query: str,
+    top_k: int = 10,
+    tags: Optional[list[str]] = None,
+    session_id: Optional[str] = None,
+    system_context: Optional[str] = None,
+    include_invalid: bool = False,
+) -> str:
+    """Search long-term memory for context relevant to the current query.
+
+    Call this before responding to any substantive question about the user.
+    Filtering by a tag automatically includes all sub-tags.
+
+    tags: filter to memories under these tag paths.
+    session_id: required to include session-scoped memories.
+    system_context: current system/app (e.g. claude-code) — boosts memories tagged context.system.*.
+    """
+    ctx = await _get_ctx()
+    return await tool_memory_retrieve(
+        {
+            "user_id": user_id, "query": query, "top_k": top_k,
+            "tags": tags, "session_id": session_id,
+            "system_context": system_context, "include_invalid": include_invalid,
+        },
+        ctx,
+    )
+
+
+@mcp.tool()
+async def memory_store(
+    user_id: str,
+    content: str,
+    importance: float = 0.5,
+    is_opinion: bool = False,
+    pinned: bool = False,
+    session_id: Optional[str] = None,
+    source_type: Optional[str] = None,
+    source_mcp_tool: Optional[str] = None,
+) -> str:
+    """Store a new fact in long-term memory.
+
+    Use when the user shares something that should be remembered across conversations.
+    Resolve all pronouns and relative dates before storing.
+    If the fact is an opinion or belief, set is_opinion=true.
+    If it is critical identity info (like a name), set pinned=true.
+
+    content: fully resolved fact — no pronouns, no relative dates.
+    importance: 0.0–1.0, default 0.5.
+    """
+    ctx = await _get_ctx()
+    return await tool_memory_store(
+        {
+            "user_id": user_id, "content": content, "importance": importance,
+            "is_opinion": is_opinion, "pinned": pinned, "session_id": session_id,
+            "source_type": source_type, "source_mcp_tool": source_mcp_tool,
+        },
+        ctx,
+    )
+
+
+@mcp.tool()
+async def memory_context(
+    user_id: str,
+    session_id: Optional[str] = None,
+    system_context: Optional[str] = None,
+    max_tokens: int = 1500,
+) -> str:
+    """Get a formatted context block for injecting into a system prompt at session start.
+
+    Returns pinned memories, recent high-importance facts, and any pending clarification
+    questions you should ask the user when natural.
+    Call this once at the start of every session.
+    """
+    ctx = await _get_ctx()
+    return await tool_memory_context(
+        {"user_id": user_id, "session_id": session_id, "system_context": system_context, "max_tokens": max_tokens},
+        ctx,
+    )
+
+
+@mcp.tool()
+async def memory_get(
+    memory_id: str,
+    include_history: bool = False,
+) -> str:
+    """Fetch a specific memory by ID, including its full temporal history.
+
+    memory_id: UUID of the memory.
+    include_history: if true, returns previous versions and what it superseded.
+    """
+    ctx = await _get_ctx()
+    return await tool_memory_get({"memory_id": memory_id, "include_history": include_history}, ctx)
+
+
+@mcp.tool()
+async def memory_pin(memory_id: str) -> str:
+    """Pin a memory so it is always included in context regardless of recency or query.
+
+    Use for critical identity facts (name, occupation, key preferences) that should always be in context.
+    """
+    ctx = await _get_ctx()
+    return await tool_memory_set_pin({"memory_id": memory_id}, ctx, pinned=True)
+
+
+@mcp.tool()
+async def memory_unpin(memory_id: str) -> str:
+    """Remove the pin from a memory, allowing it to be subject to normal temporal decay."""
+    ctx = await _get_ctx()
+    return await tool_memory_set_pin({"memory_id": memory_id}, ctx, pinned=False)
+
+
+@mcp.tool()
+async def memory_get_questions(user_id: str, limit: int = 5) -> str:
+    """Get clarification questions the memory system needs answered.
+
+    These are ambiguities or gaps the system detected and could not resolve automatically.
+    Ask them naturally during conversation when the topic comes up — do not read them as a list.
+    After the user answers, call remember_turn with their answer.
+    """
+    ctx = await _get_ctx()
+    return await tool_memory_get_questions({"user_id": user_id, "limit": limit}, ctx)
+
+
+@mcp.tool()
+async def conversation_search(
+    user_id: str,
+    query: str,
+    session_id: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    top_k: int = 10,
+) -> str:
+    """Search raw conversation history.
+
+    Use when the user asks about a specific past conversation or wants verbatim context
+    (e.g. 'what exactly did I say about X?', 'show me our conversation from last week').
+
+    date_from / date_to: ISO-8601 dates to narrow the search window.
+    session_id: restrict to a specific session.
+    """
+    ctx = await _get_ctx()
+    return await tool_conversation_search(
+        {
+            "user_id": user_id, "query": query, "session_id": session_id,
+            "date_from": date_from, "date_to": date_to, "top_k": top_k,
+        },
+        ctx,
+    )
+
+
+@mcp.tool()
+async def memory_search_tags(query: str, include_deprecated: bool = False) -> str:
+    """Search the tag hierarchy by description.
+
+    Returns matching tag paths and their memory counts.
+    Use before memory_retrieve when you are unsure which tags apply.
+    """
+    ctx = await _get_ctx()
+    return await tool_memory_search_tags({"query": query, "include_deprecated": include_deprecated}, ctx)
+
+
+@mcp.tool()
+async def memory_list_tags(
+    include_deprecated: bool = False,
+    root: Optional[str] = None,
+) -> str:
+    """List all tags in the hierarchy with memory counts.
+
+    Returns the full tag tree ordered by path.
+    root: if provided, only return tags under this path (e.g. 'person').
+    include_deprecated: set true to also show deprecated/merged tags.
+    """
+    ctx = await _get_ctx()
+    return await tool_memory_list_tags({"include_deprecated": include_deprecated, "root": root}, ctx)
+
+
+@mcp.tool()
+async def tag_create(path: str, description: str) -> str:
+    """Create a new tag in the hierarchy.
+
+    The parent tag must already exist. Max depth is 5 levels.
+    Do not create tags under source.* or context.system.* — those subtrees are managed automatically.
+
+    path: full dot-notation path, e.g. person.preferences.music.
+    """
+    ctx = await _get_ctx()
+    return await tool_tag_create({"path": path, "description": description}, ctx)
+
+
+@mcp.tool()
+async def tag_merge(source_path: str, target_path: str) -> str:
+    """Merge one tag into another.
+
+    All memories tagged with source_path are re-tagged with target_path.
+    source_path is then deprecated.
+    Cannot merge source.* or context.system.* tags.
+    """
+    ctx = await _get_ctx()
+    return await tool_tag_merge({"source_path": source_path, "target_path": target_path}, ctx)
+
+
 @mcp.tool()
 async def tag_rename(path: str, description: str) -> str:
     """Update a tag's description.
@@ -620,10 +962,7 @@ async def tag_rename(path: str, description: str) -> str:
     Does not change the path — use tag_merge to consolidate tags.
     """
     ctx = await _get_ctx()
-    updated = await ctx.postgres.update_tag(path=path, description=description)
-    if updated is None:
-        return f"Tag '{path}' not found."
-    return f"Tag '{path}' description updated."
+    return await tool_tag_rename({"path": path, "description": description}, ctx)
 
 
 # ─────────────────────────────────────────────────────────────
