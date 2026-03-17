@@ -31,6 +31,24 @@ services:
               "--workers", "1", "--reload", "--reload-exclude", "logs/*"]
     restart: unless-stopped
 
+  # ── MemoryWeave UI ──────────────────────────────────────────
+  # Usage: docker compose --profile db --profile app up -d
+  ui:
+    profiles: [app]
+    image: node:22-alpine
+    working_dir: /app
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_BASE: http://memoryweave:8000
+    volumes:
+      - ./ui:/app
+      - /app/node_modules
+    command: ["sh", "-c", "npm install && npm run dev -- --host 0.0.0.0"]
+    depends_on:
+      - memoryweave
+    restart: unless-stopped
+
   # ── PostgreSQL ──────────────────────────────────────────────
   # Usage: docker compose --profile db up -d
   postgres:

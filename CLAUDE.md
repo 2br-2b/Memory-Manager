@@ -38,8 +38,11 @@ uv run ruff check src/ tests/
 # Type check
 uv run pyright
 
+# Start full stack (API + UI + DB)
+docker compose --profile db --profile app up -d
+
 # Start full stack with local Ollama
-docker compose --profile llm up -d
+docker compose --profile db --profile app --profile llm up -d
 
 # Run database migrations only
 uv run python -c "import asyncio; from memoryweave.migrations import run_migrations; from memoryweave.config import get_settings; asyncio.run(run_migrations(get_settings().storage.postgres.dsn))"
@@ -51,7 +54,7 @@ Pyright is configured in strict mode (`pyrightconfig.json`). Never use `type: ig
 
 ## Architecture
 
-MemoryWeave is a long-term memory service for LLM agents. The current state is **Stage 1 complete**: full ingestion pipeline, hybrid retrieval, and REST API. Stage 2 (MCP server) is next.
+MemoryWeave is a long-term memory service for LLM agents. **All stages (1–5) are complete**: ingestion pipeline, hybrid retrieval, REST API, MCP server (14 tools), React UI, tag consolidation, Prometheus metrics, rate limiting, and Helm chart. Remaining work is minor ops/hardening items (see `ai/TODO.md`).
 
 ### Data Flow
 
@@ -112,13 +115,34 @@ POST /api/v1/retrieve
 | `storage/qdrant.py` | Qdrant vector operations + hybrid search |
 | `storage/tag_cache.py` | In-process TTL cache for the tag tree |
 | `jobs/worker.py` | Background SKIP LOCKED ingestion worker |
+| `mcp/server.py` | MCP server exposing 14 tools over stdio/SSE |
+| `api/` | Shared API request/response helpers |
+| `ratelimit.py` | Token-bucket rate limiting middleware (per-user, 5 ingest / 10 retrieve req/s) |
+| `migrations.py` | Schema migrations runner (applied automatically at startup) |
 
 ### Design Documents
 
 - `ai/DESIGN.md` — Full system design spec (data model, MCP tool contracts, consolidation algorithm, future stages)
 - `ai/RESEARCH.md` — Research synthesis on LLM memory systems (A-MEM, SimpleMem, Mem0, key papers)
-- `ai/TODO.md` — Staged task list; current priority is Stage 2 MCP server
+- `ai/TODO.md` — Staged task list with completion status; remaining items are NER entropy and question pings
 - `ai/LOCALIZATION.md` — Crowdin i18n implementation plan (babel/gettext for backend, JSON for UI)
+
+## UI
+
+React + Vite + TypeScript app in `ui/`. Uses Tailwind CSS, TanStack Query, React Router, and `@xyflow/react` for the graph view.
+
+```bash
+# Dev server (proxies /api, /openapi.json, /health → VITE_API_BASE)
+cd ui && npm install && npm run dev
+
+# Type check
+cd ui && npm run lint
+
+# Production build
+cd ui && npm run build
+```
+
+`VITE_API_BASE` defaults to `http://localhost:8005`. The dev server runs on port 5173. In Docker, the `ui` service (profile `app`) sets `VITE_API_BASE=http://memoryweave:8000`.
 
 ## Localization (Crowdin)
 
