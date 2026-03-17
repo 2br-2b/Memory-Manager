@@ -1,0 +1,80 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "memoryweave.fullname" . }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "memoryweave.labels" . | nindent 4 }}
+data:
+  # ── Pipeline LLM ──────────────────────────────────────────────
+  MEMORYWEAVE_PIPELINE_LLM__MODEL: {{ .Values.config.pipelineLlm.model | quote }}
+  {{- if .Values.config.pipelineLlm.apiBase }}
+  MEMORYWEAVE_PIPELINE_LLM__API_BASE: {{ .Values.config.pipelineLlm.apiBase | quote }}
+  {{- end }}
+  MEMORYWEAVE_PIPELINE_LLM__TIMEOUT_SECONDS: {{ .Values.config.pipelineLlm.timeoutSeconds | quote }}
+  MEMORYWEAVE_PIPELINE_LLM__MAX_RETRIES: {{ .Values.config.pipelineLlm.maxRetries | quote }}
+  MEMORYWEAVE_PIPELINE_LLM__TEMPERATURE: {{ .Values.config.pipelineLlm.temperature | quote }}
+
+  # ── Embedding ─────────────────────────────────────────────────
+  MEMORYWEAVE_EMBEDDING__PROVIDER: {{ .Values.config.embedding.provider | quote }}
+  {{- if .Values.config.embedding.baseUrl }}
+  MEMORYWEAVE_EMBEDDING__BASE_URL: {{ .Values.config.embedding.baseUrl | quote }}
+  {{- end }}
+  MEMORYWEAVE_EMBEDDING__MODEL: {{ .Values.config.embedding.model | quote }}
+  MEMORYWEAVE_EMBEDDING__DIMENSION: {{ .Values.config.embedding.dimension | quote }}
+  MEMORYWEAVE_EMBEDDING__CACHE_SIZE: {{ .Values.config.embedding.cacheSize | quote }}
+
+  # ── Storage: Qdrant URL (non-sensitive) ───────────────────────
+  MEMORYWEAVE_STORAGE__QDRANT__URL: {{ include "memoryweave.qdrantUrl" . | quote }}
+  MEMORYWEAVE_STORAGE__QDRANT__COLLECTION_PREFIX: {{ .Values.config.qdrant.collectionPrefix | quote }}
+
+  # ── Retrieval ─────────────────────────────────────────────────
+  MEMORYWEAVE_RETRIEVAL__RERANK_BY_DEFAULT: {{ .Values.config.retrieval.rerankByDefault | quote }}
+  MEMORYWEAVE_RETRIEVAL__MMR_ENABLED: {{ .Values.config.retrieval.mmrEnabled | quote }}
+  MEMORYWEAVE_RETRIEVAL__MMR_LAMBDA: {{ .Values.config.retrieval.mmrLambda | quote }}
+  MEMORYWEAVE_RETRIEVAL__DEFAULT_TOP_K: {{ .Values.config.retrieval.defaultTopK | quote }}
+  MEMORYWEAVE_RETRIEVAL__RECALL_CANDIDATES: {{ .Values.config.retrieval.recallCandidates | quote }}
+
+  # ── Ingestion ─────────────────────────────────────────────────
+  MEMORYWEAVE_INGESTION__ENTROPY_THRESHOLD: {{ .Values.config.ingestion.entropyThreshold | quote }}
+  MEMORYWEAVE_INGESTION__ASYNC_WORKERS: {{ .Values.config.ingestion.asyncWorkers | quote }}
+  MEMORYWEAVE_INGESTION__CONTRADICTION_STRATEGY: {{ .Values.config.ingestion.contradictionStrategy | quote }}
+
+  # ── Consolidation ─────────────────────────────────────────────
+  MEMORYWEAVE_CONSOLIDATION__CRON: {{ .Values.config.consolidation.cron | quote }}
+  MEMORYWEAVE_CONSOLIDATION__STALE_SESSION_HOURS: {{ .Values.config.consolidation.staleSessionHours | quote }}
+  MEMORYWEAVE_CONSOLIDATION__MAX_ACTIVE_QUESTIONS: {{ .Values.config.consolidation.maxActiveQuestions | quote }}
+  MEMORYWEAVE_CONSOLIDATION__QUESTION_STALE_DAYS: {{ .Values.config.consolidation.questionStaleDays | quote }}
+
+  # ── Auth (non-sensitive fields) ───────────────────────────────
+  MEMORYWEAVE_AUTH__MODE: {{ .Values.config.auth.mode | quote }}
+  MEMORYWEAVE_AUTH__ALLOWED_ORIGINS: {{ .Values.config.auth.allowedOrigins | quote }}
+  {{- if .Values.config.auth.proxyHeader }}
+  MEMORYWEAVE_AUTH__PROXY_HEADER: {{ .Values.config.auth.proxyHeader | quote }}
+  {{- end }}
+  {{- if .Values.config.auth.proxyAdminGroup }}
+  MEMORYWEAVE_AUTH__PROXY_ADMIN_GROUP: {{ .Values.config.auth.proxyAdminGroup | quote }}
+  {{- end }}
+
+  # ── Logging ───────────────────────────────────────────────────
+  MEMORYWEAVE_LOGGING__LEVEL: {{ .Values.config.logging.level | quote }}
+  MEMORYWEAVE_LOGGING__FORMAT: {{ .Values.config.logging.format | quote }}
+  MEMORYWEAVE_LOGGING__TRACE_LLM_CALLS: {{ .Values.config.logging.traceLlmCalls | quote }}
+{{- if .Values.postgres.enabled }}
+---
+# Init SQL mounted into the bundled Postgres container.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "memoryweave.postgresName" . }}-init
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "memoryweave.labels" . | nindent 4 }}
+data:
+  01-extensions.sql: |
+    -- Runs once when the Postgres data directory is first initialised.
+    -- Creates extensions required by MemoryWeave.
+    -- pgvector is NOT needed — all vector ops go through Qdrant.
+    CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+    CREATE EXTENSION IF NOT EXISTS "pg_trgm";
+{{- end }}

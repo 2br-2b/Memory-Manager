@@ -22,7 +22,7 @@ The system stores memories in **Qdrant** (vector + sparse search) and **PostgreS
 ### Design Goals
 
 - **MCP-first, host-agnostic:** Any MCP-compatible host connects without custom integration. N8n, Claude, OpenClaw, Cursor all work identically.
-- **Pipeline LLM via LiteLLM:** Internal pipeline LLM is configured with a LiteLLM model string (`ollama/llama3.2:3b`, `openai/gpt-4o-mini`, `anthropic/claude-haiku-4-5`, etc.). No callbacks, no coupling to the host.
+- **Pipeline LLM via LiteLLM:** Internal pipeline LLM is configured with a LiteLLM model string (`ollama/mistral:7b-instruct`, `openai/gpt-4o-mini`, `anthropic/claude-haiku-4-5`, etc.). No callbacks, no coupling to the host.
 - **Retrieval-first:** Hybrid search (dense + sparse BM25) with Qdrant server-side RRF, cross-encoder reranking, temporal decay, and MMR diversity reranking.
 - **Temporal integrity:** Facts are never deleted — they are invalidated. Bi-temporal records, contradiction detection at write time, point-in-time queries.
 - **Hierarchical tags with controlled growth:** Tags form a tree. The pipeline LLM creates new leaf tags at ingestion. The host LLM can create, rename, and merge tags via MCP tools. Consolidation merges near-duplicates nightly.
@@ -404,7 +404,7 @@ Set a single environment variable with a LiteLLM model string:
 
 ```bash
 # Local (Ollama — recommended for homelab)
-MEMORYWEAVE_PIPELINE_LLM__MODEL=ollama/llama3.2:3b
+MEMORYWEAVE_PIPELINE_LLM__MODEL=ollama/mistral:7b-instruct
 MEMORYWEAVE_PIPELINE_LLM__API_BASE=http://ollama:11434
 
 # OpenAI
@@ -1422,7 +1422,7 @@ Claude Desktop config (`~/.claude/claude_desktop_config.json`):
       "env": {
         "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://postgres:postgres@localhost:5432/memoryweave",
         "MEMORYWEAVE_STORAGE__QDRANT__URL": "http://localhost:6333",
-        "MEMORYWEAVE_PIPELINE_LLM__MODEL": "ollama/llama3.2:3b",
+        "MEMORYWEAVE_PIPELINE_LLM__MODEL": "ollama/mistral:7b-instruct",
         "MEMORYWEAVE_EMBEDDING__BASE_URL": "http://localhost:11434/v1"
       }
     }
@@ -1609,7 +1609,7 @@ Both use the same MCP config file. The MCP server runs as a subprocess over stdi
       "env": {
         "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://postgres:postgres@localhost:5432/memoryweave",
         "MEMORYWEAVE_STORAGE__QDRANT__URL": "http://localhost:6333",
-        "MEMORYWEAVE_PIPELINE_LLM__MODEL": "ollama/llama3.1:8b",
+        "MEMORYWEAVE_PIPELINE_LLM__MODEL": "ollama/mistral:7b-instruct",
         "MEMORYWEAVE_EMBEDDING__BASE_URL": "http://localhost:11434/v1"
       }
     }
@@ -1689,7 +1689,7 @@ All settings are environment-variable driven using the prefix `MEMORYWEAVE_` wit
 
 ```bash
 # ── Pipeline LLM (LiteLLM model string) ──────────────────────────────────────
-MEMORYWEAVE_PIPELINE_LLM__MODEL=ollama/llama3.2:3b
+MEMORYWEAVE_PIPELINE_LLM__MODEL=ollama/mistral:7b-instruct
 MEMORYWEAVE_PIPELINE_LLM__API_BASE=http://ollama:11434   # omit for cloud providers
 MEMORYWEAVE_PIPELINE_LLM__API_KEY=                       # omit for Ollama
 MEMORYWEAVE_PIPELINE_LLM__TIMEOUT_SECONDS=60
@@ -1932,7 +1932,7 @@ services:
     environment:
       MEMORYWEAVE_STORAGE__QDRANT__URL: http://qdrant:6333
       MEMORYWEAVE_STORAGE__POSTGRES__DSN: postgresql://postgres:postgres@postgres:5432/memoryweave
-      MEMORYWEAVE_PIPELINE_LLM__MODEL: ollama/llama3.2:3b
+      MEMORYWEAVE_PIPELINE_LLM__MODEL: ollama/mistral:7b-instruct
       MEMORYWEAVE_PIPELINE_LLM__API_BASE: http://ollama:11434
             MEMORYWEAVE_EMBEDDING__BASE_URL: http://ollama:11434/v1
       MEMORYWEAVE_EMBEDDING__MODEL: nomic-embed-text
@@ -2005,7 +2005,7 @@ services:
   # ── Ollama (optional local LLM) ─────────────────────────────
   # Usage: docker compose --profile llm up
   # First-time model pull:
-  #   docker compose --profile llm exec ollama ollama pull llama3.2:3b
+  #   docker compose --profile llm exec ollama ollama pull mistral:7b-instruct
   #   docker compose --profile llm exec ollama ollama pull nomic-embed-text
   ollama:
     profiles: [llm]
@@ -2042,7 +2042,7 @@ CREATE EXTENSION IF NOT EXISTS "pg_trgm";
 services:
   memoryweave:
     environment:
-      MEMORYWEAVE_PIPELINE_LLM__MODEL: ollama/llama3.2:3b
+      MEMORYWEAVE_PIPELINE_LLM__MODEL: ollama/mistral:7b-instruct
       MEMORYWEAVE_RERANKER__ENABLED: "false"
       MEMORYWEAVE_LOGGING__LEVEL: WARNING
       MEMORYWEAVE_AUTH__MODE: none
@@ -2777,7 +2777,7 @@ dependencies = [
     "pydantic-settings>=2.6",
 
     # LLM routing — supports Ollama, OpenAI, Anthropic, Gemini, Groq, OpenRouter, etc.
-    # Configure with MEMORYWEAVE_PIPELINE_LLM__MODEL=ollama/llama3.2:3b
+    # Configure with MEMORYWEAVE_PIPELINE_LLM__MODEL=ollama/mistral:7b-instruct
     "litellm>=1.49",
 
     # Async HTTP
@@ -2848,20 +2848,12 @@ appVersion: "0.1.0"
 
 dependencies:
   - name: qdrant
-    version: "1.x.x"
+    version: "1.17.0"
     repository: "https://qdrant.github.io/qdrant-helm"
     condition: qdrant.enabled
-
-  - name: postgresql
-    version: "16.x.x"
-    repository: "https://charts.bitnami.com/bitnami"
-    condition: postgresql.enabled
-    # Note: we use the Bitnami chart here purely as a Helm packaging mechanism.
-    # The chart deploys plain postgres:16 via the image override below.
-    # No Bitnami-specific extensions or init scripts are used.
 ```
 
-Wait — you said plain postgres image, not Bitnami. The Bitnami chart hardcodes some init scripts and sets specific defaults. Instead we'll write our own minimal subchart stub that just deploys a StatefulSet with the plain image. That's cleaner and avoids the Bitnami chart's opinionated defaults.
+Postgres is provided as a bundled StatefulSet (plain `postgres:17` image) inside the chart rather than as a sub-chart dependency. This avoids third-party chart opinions and keeps the init SQL fully under our control. For production, set `postgres.enabled=false` and point `secrets.postgresDsn` at a managed Postgres service.
 
 ```yaml
 # Revised Chart.yaml — no external Postgres subchart
@@ -2948,7 +2940,7 @@ config:
       timeoutSeconds: "30"
     direct:
       baseUrl: ""
-      model: "llama3.1:8b"
+      model: "mistral:7b-instruct"
 
   embedding:
     provider: openai_compatible

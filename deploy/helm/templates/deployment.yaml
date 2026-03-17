@@ -1,0 +1,113 @@
+{{- include "memoryweave.validate" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "memoryweave.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "memoryweave.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "memoryweave.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "memoryweave.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "memoryweave.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+
+      containers:
+        - name: memoryweave
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+
+          envFrom:
+            - configMapRef:
+                name: {{ include "memoryweave.fullname" . }}-config
+
+          env:
+            - name: MEMORYWEAVE_STORAGE__POSTGRES__DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "memoryweave.secretName" . }}
+                  key: MEMORYWEAVE_STORAGE__POSTGRES__DSN
+
+            - name: MEMORYWEAVE_AUTH__API_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "memoryweave.secretName" . }}
+                  key: MEMORYWEAVE_AUTH__API_KEYS
+
+            - name: MEMORYWEAVE_EMBEDDING__API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "memoryweave.secretName" . }}
+                  key: MEMORYWEAVE_EMBEDDING__API_KEY
+
+            {{- if .Values.secrets.qdrantApiKey }}
+            - name: MEMORYWEAVE_STORAGE__QDRANT__API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "memoryweave.secretName" . }}
+                  key: MEMORYWEAVE_STORAGE__QDRANT__API_KEY
+            {{- end }}
+
+            {{- if .Values.secrets.pipelineLlmApiKey }}
+            - name: MEMORYWEAVE_PIPELINE_LLM__API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "memoryweave.secretName" . }}
+                  key: MEMORYWEAVE_PIPELINE_LLM__API_KEY
+            {{- end }}
+
+          livenessProbe:
+            {{- toYaml .Values.livenessProbe | nindent 12 }}
+
+          readinessProbe:
+            {{- toYaml .Values.readinessProbe | nindent 12 }}
+
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+
+          volumeMounts:
+            {{- toYaml .Values.extraVolumeMounts | nindent 12 }}
+
+      volumes:
+        {{- toYaml .Values.extraVolumes | nindent 8 }}
+
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

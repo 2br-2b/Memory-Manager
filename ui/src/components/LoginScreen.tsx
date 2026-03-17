@@ -57,7 +57,9 @@ export default function LoginScreen({ onLogin, error }: LoginScreenProps) {
         </form>
 
         <p className="text-center text-xs text-gray-600">
-          Generate API keys from the dashboard after signing in
+          Use the master key from <code className="text-gray-500">MEMORYWEAVE_AUTH__API_KEYS</code> in your{" "}
+          <code className="text-gray-500">.env</code> to sign in.
+          Generate per-user keys from the dashboard afterwards.
         </p>
       </div>
     </div>

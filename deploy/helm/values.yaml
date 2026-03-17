@@ -1,0 +1,272 @@
+# ── MemoryWeave Helm values ───────────────────────────────────────────────
+# All values here are defaults. Override per-environment with:
+#   helm upgrade --install memoryweave ./deploy/helm -f my-values.yaml
+
+# ── Image ────────────────────────────────────────────────────────────────
+image:
+  repository: memoryweave
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# ── Replica count ────────────────────────────────────────────────────────
+# Keep at 1 unless you have confirmed the background IngestionWorker
+# behaviour under multiple replicas (the SKIP LOCKED queue is safe, but
+# each replica runs its own APScheduler consolidation cron — set
+# consolidation.cron to "disabled" and use a single CronJob instead).
+replicaCount: 1
+
+# ── Service account ──────────────────────────────────────────────────────
+serviceAccount:
+  create: true
+  annotations: {}
+  name:
+
+# ── Pod annotations / labels ─────────────────────────────────────────────
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/path: "/metrics"
+  prometheus.io/port: "8000"
+
+podLabels: {}
+
+# ── Security context (MemoryWeave app pod) ───────────────────────────────
+podSecurityContext:
+  fsGroup: 1000
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+# ── Service ──────────────────────────────────────────────────────────────
+service:
+  type: ClusterIP
+  port: 8000
+  targetPort: 8000
+
+# ── Ingress ──────────────────────────────────────────────────────────────
+ingress:
+  enabled: false
+  className:
+  annotations: {}
+  hosts:
+    - host: memoryweave.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+# ── Resources ────────────────────────────────────────────────────────────
+resources:
+  requests:
+    cpu: 200m
+    memory: 768Mi
+  limits:
+    cpu: 2000m
+    memory: 2Gi
+
+# ── HPA ──────────────────────────────────────────────────────────────────
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 4
+  targetCPUUtilizationPercentage: 70
+
+# ── Probes ───────────────────────────────────────────────────────────────
+livenessProbe:
+  httpGet:
+    path: /health
+    port: 8000
+  initialDelaySeconds: 30
+  periodSeconds: 15
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /ready
+    port: 8000
+  initialDelaySeconds: 20
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+# ── Node placement ───────────────────────────────────────────────────────
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# ── Volumes ──────────────────────────────────────────────────────────────
+# The HF_HOME cache directory and /tmp need to be writable when
+# readOnlyRootFilesystem=true.
+extraVolumes:
+  - name: hf-cache
+    emptyDir: {}
+  - name: tmp
+    emptyDir: {}
+
+extraVolumeMounts:
+  - name: hf-cache
+    mountPath: /app/.cache/huggingface
+  - name: tmp
+    mountPath: /tmp
+
+# ── MemoryWeave application config ───────────────────────────────────────
+config:
+  pipelineLlm:
+    model: "ollama/mistral:7b-instruct"
+    apiBase:          # e.g. http://ollama.svc:11434 — blank uses provider default
+    timeoutSeconds: "60"
+    maxRetries: "3"
+    temperature: "0.1"
+
+  embedding:
+    provider: "openai_compat"
+    baseUrl:          # e.g. http://ollama.svc:11434/v1
+    model: "nomic-embed-text"
+    dimension: "768"
+    cacheSize: "1024"
+
+  retrieval:
+    rerankByDefault: "true"
+    mmrEnabled: "true"
+    mmrLambda: "0.7"
+    defaultTopK: "10"
+    recallCandidates: "20"
+
+  ingestion:
+    entropyThreshold: "0.35"
+    asyncWorkers: "4"
+    contradictionStrategy: "invalidate_old"
+
+  consolidation:
+    # Set to "disabled" when using an external scheduler / Kubernetes CronJob
+    cron: "0 3 * * *"
+    staleSessionHours: "24"
+    maxActiveQuestions: "10"
+    questionStaleDays: "7"
+
+  auth:
+    # Default: "none" — no authentication required. Suitable for clusters where
+    # access is controlled at the network/ingress layer. Set to "api_key" or
+    # "proxy" to enable MemoryWeave-level auth.
+    # WARNING: enabling api_key mode without setting secrets.apiKeys will cause
+    # all requests to be rejected. See secrets.apiKeys below.
+    mode: "none"
+    allowedOrigins: "http://localhost:5173"
+    proxyHeader:      # Required when mode=proxy (e.g. X-authentik-uid)
+    proxyAdminGroup:  # Optional group name that grants admin scope in proxy mode
+
+  logging:
+    level: "INFO"
+    format: "json"
+    traceLlmCalls: "false"
+
+  qdrant:
+    collectionPrefix: "mw_"
+
+# ── Secrets (sensitive values) ───────────────────────────────────────────
+# Set existingSecret to reference an externally managed Secret (Vault, ESO,
+# Sealed Secrets, etc.) instead of having the chart create one. Keys inside
+# must match the env var names used in the Deployment.
+existingSecret:
+
+secrets:
+  # Postgres DSN — required.
+  postgresDsn: "postgresql://memoryweave:memoryweave@memoryweave-postgres:5432/memoryweave"
+
+  # Master API keys (comma-separated). REQUIRED — must be changed from the
+  # placeholder value. Helm will refuse to render if this is left as-is.
+  # Use 'mw-' prefix, e.g. mw-<long-random-string>.
+  apiKeys: "CHANGEME"
+
+  # Qdrant API key — leave blank if Qdrant has no auth.
+  qdrantApiKey:
+
+  # Pipeline LLM API key — leave blank for Ollama / no-auth providers.
+  pipelineLlmApiKey:
+
+  # Embedding API key — leave blank for Ollama / no-auth providers.
+  embeddingApiKey:
+
+# ── Bundled Postgres (simple StatefulSet — for dev/staging only) ──────────
+# For production, disable this and point secrets.postgresDsn at a managed
+# Postgres service (RDS, Cloud SQL, etc.).
+postgres:
+  enabled: true
+  image: "postgres:18"
+  database: memoryweave
+  username: memoryweave
+  # Change before any network-accessible deployment.
+  password: "memoryweave-pg-password"
+  podSecurityContext:
+    fsGroup: 999          # postgres group
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 999        # postgres user
+    runAsGroup: 999
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: false  # postgres writes its data dir
+    capabilities:
+      drop: ["ALL"]
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 512Mi
+  persistence:
+    enabled: true
+    storageClassName:
+    size: 8Gi
+
+# ── Qdrant sub-chart ─────────────────────────────────────────────────────
+# Disable and supply externalQdrant.url + secrets.qdrantApiKey for external.
+qdrant:
+  enabled: true
+  replicaCount: 1
+  # Pod-level security context passed through to the qdrant sub-chart.
+  # Qdrant's official chart exposes podSecurityContext and securityContext.
+  podSecurityContext:
+    fsGroup: 1000
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: false  # qdrant writes its storage dir
+    capabilities:
+      drop: ["ALL"]
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+  persistence:
+    storageClassName:
+    size: 10Gi
+  metrics:
+    serviceMonitor:
+      enabled: false
+
+# ── External Qdrant override ─────────────────────────────────────────────
+# Used when qdrant.enabled=false.
+externalQdrant:
+  url:    # e.g. http://qdrant.vector-db.svc:6333
+
+# ── Optional: Prometheus ServiceMonitor ──────────────────────────────────
+serviceMonitor:
+  enabled: false
+  namespace:
+  interval: "30s"
+  scrapeTimeout: "10s"
+  labels: {}

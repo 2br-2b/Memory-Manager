@@ -16,8 +16,13 @@ from typing import Optional
 
 from memoryweave.auth import AuthMode
 from memoryweave.models import ContradictionStrategy
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _csv(v: str) -> list[str]:
+    """Split a comma-separated string into a stripped, non-empty list."""
+    return [s.strip() for s in v.split(",") if s.strip()]
 
 
 class EmbeddingProviderType(StrEnum):
@@ -65,7 +70,7 @@ class PipelineLLMSettings(BaseSettings):
     """
     model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_PIPELINE_LLM__")
 
-    model: str = "ollama/llama3.1:8b"
+    model: str = "ollama/mistral:7b-instruct"
     api_base: Optional[str] = "http://localhost:11434"  # For Ollama; None for cloud providers
     api_key: Optional[str] = None                        # Not needed for Ollama
     timeout_seconds: int = 60
@@ -171,14 +176,40 @@ class PipelineMCPSettings(BaseSettings):
 
 
 class AuthSettings(BaseSettings):
+    """
+    pydantic-settings ≥2.13 requires list fields to be JSON-encoded in env vars
+    (e.g. '["a","b"]'). To keep the friendlier comma-separated format documented
+    in .env.example, we store these two fields as str and expose them as list
+    properties so all call sites continue to work unchanged.
+    """
     model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_AUTH__")
 
     mode: AuthMode = AuthMode.NONE
-    api_keys: list[str] = Field(default_factory=list)
-    allowed_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173", "http://localhost:5174"])
+    # pydantic-settings ≥2.13 requires list fields to be JSON-encoded in env.
+    # We store these as str and parse via properties so .env stays user-friendly.
+    # The field_validator below also accepts list[str] so tests can pass lists directly.
+    api_keys: str = Field(default="")
+    allowed_origins: str = Field(default="http://localhost:5173,http://localhost:5174")
     # proxy mode settings — proxy_header is required when mode=proxy (no default by design)
     proxy_header: Optional[str] = None
     proxy_admin_group: Optional[str] = None
+
+    @field_validator("api_keys", "allowed_origins", mode="before")
+    @classmethod
+    def _coerce_csv(cls, v: str | list[str] | None) -> str:
+        if isinstance(v, list):
+            return ",".join(v)
+        if v is None:
+            return ""
+        return v
+
+    @property
+    def api_keys_list(self) -> list[str]:
+        return _csv(self.api_keys)
+
+    @property
+    def allowed_origins_list(self) -> list[str]:
+        return _csv(self.allowed_origins)
 
     def model_post_init(self, __context: object) -> None:
         if self.mode == "proxy" and self.proxy_header is None:

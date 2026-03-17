@@ -217,7 +217,7 @@ def _make_app_and_patch(
     settings = mock.MagicMock(spec=Settings)
     settings.auth = AuthSettings(
         mode=mode,
-        api_keys=master_keys or [],
+        api_keys=",".join(master_keys) if master_keys else "",
         proxy_header=proxy_header,
         proxy_admin_group=proxy_admin_group,
     )

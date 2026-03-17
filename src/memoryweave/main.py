@@ -9,10 +9,12 @@ from __future__ import annotations
 import asyncio
 import re as _re
 import time
+import uuid as _uuid
 from contextlib import asynccontextmanager
 from typing import Optional
 
 import structlog
+import structlog.contextvars
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
@@ -22,6 +24,7 @@ from starlette.responses import Response as _Response
 
 from memoryweave.auth import AuthMiddleware, require_admin, require_own_user
 from memoryweave.config import get_settings, LogFormat, Settings
+from memoryweave.ratelimit import RateLimitMiddleware
 from memoryweave.metrics import (
     CONTENT_TYPE_LATEST,
     generate_latest,
@@ -228,7 +231,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=get_settings().auth.allowed_origins,
+    allow_origins=get_settings().auth.allowed_origins_list,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["Authorization", "X-Api-Key", "Content-Type"],
 )
@@ -249,7 +252,41 @@ class _CSPMiddleware(_BaseHTTPMiddleware):
         response.headers["X-Frame-Options"] = "DENY"
         return response
 
+
+class _RequestIDMiddleware(_BaseHTTPMiddleware):
+    """Attach a unique request ID to every request for log correlation.
+
+    The ID is sourced from the X-Request-ID header if present (so upstream
+    proxies / API gateways can inject trace IDs), otherwise a new UUID4 is
+    generated. The ID is:
+      - stored on request.state.request_id
+      - bound into the structlog context for the duration of the request
+      - echoed back in the X-Request-ID response header
+    """
+
+    async def dispatch(self, request: Request, call_next: _RequestResponseEndpoint) -> _Response:
+        request_id = request.headers.get("X-Request-ID") or _uuid.uuid4().hex
+        request.state.request_id = request_id
+        t0 = time.monotonic()
+        with structlog.contextvars.bound_contextvars(
+            request_id=request_id,
+            method=request.method,
+            path=request.url.path,
+        ):
+            response = await call_next(request)
+            duration_ms = round((time.monotonic() - t0) * 1000)
+            logger.debug(
+                "request",
+                status=response.status_code,
+                duration_ms=duration_ms,
+            )
+        response.headers["X-Request-ID"] = request_id
+        return response
+
+
 app.add_middleware(_CSPMiddleware)
+app.add_middleware(_RequestIDMiddleware)
+app.add_middleware(RateLimitMiddleware)
 
 # Build MCP ASGI app (lazy-initialises session_manager) and mount at /mcp.
 # The session_manager lifespan is driven inside the FastAPI lifespan below.

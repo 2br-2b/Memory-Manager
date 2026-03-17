@@ -32,11 +32,8 @@ cp .env.example .env
 **With local Ollama (recommended for homelab):**
 ```bash
 # Start Postgres + Qdrant + Ollama
-docker compose --profile llm up -d
-
-# Pull models (first time only)
-docker compose exec ollama ollama pull llama3.2:3b
-docker compose exec ollama ollama pull nomic-embed-text
+# Models are pulled automatically on first start via the ollama-init container.
+docker compose --profile db --profile llm up -d
 ```
 
 **Without Ollama (using a cloud LLM):**
@@ -158,7 +155,7 @@ All settings via environment variables. See `.env.example` for the full list.
 
 | Variable | Default | Description |
 |---|---|---|
-| `MEMORYWEAVE_PIPELINE_LLM__MODEL` | `ollama/llama3.1:8b` | LiteLLM model string for pipeline |
+| `MEMORYWEAVE_PIPELINE_LLM__MODEL` | `ollama/mistral:7b-instruct` | LiteLLM model string for pipeline |
 | `MEMORYWEAVE_PIPELINE_LLM__API_BASE` | `http://localhost:11434` | API base URL (Ollama default) |
 | `MEMORYWEAVE_EMBEDDING__MODEL` | `nomic-embed-text` | Embedding model name |
 | `MEMORYWEAVE_EMBEDDING__BASE_URL` | `http://localhost:11434/v1` | Embedding API base |
@@ -172,15 +169,15 @@ All settings via environment variables. See `.env.example` for the full list.
 | `MEMORYWEAVE_CONSOLIDATION__MAX_ACTIVE_QUESTIONS` | `10` | Max pending clarification questions per user |
 | `MEMORYWEAVE_CONSOLIDATION__QUESTION_STALE_DAYS` | `7` | Days before presented NORMAL/LOW questions are auto-dismissed |
 | `MEMORYWEAVE_CONSOLIDATION__MAX_QUESTION_LENGTH` | `500` | Max character length of a generated question |
-| `MEMORYWEAVE_AUTH__MODE` | `none` | `none` or `api_key` |
+| `MEMORYWEAVE_AUTH__MODE` | `none` | `none`, `api_key`, or `proxy`. In docker-compose, defaults to `api_key`. |
+| `MEMORYWEAVE_AUTH__API_KEYS` | `` | Comma-separated master API keys (required when `mode=api_key`). |
 
 ### LiteLLM model string examples
 
 ```bash
 # Local (Ollama)
-MEMORYWEAVE_PIPELINE_LLM__MODEL=ollama/llama3.2:3b
-MEMORYWEAVE_PIPELINE_LLM__MODEL=ollama/llama3.1:8b
-MEMORYWEAVE_PIPELINE_LLM__MODEL=ollama/mistral:7b
+MEMORYWEAVE_PIPELINE_LLM__MODEL=ollama/mistral:7b-instruct
+MEMORYWEAVE_PIPELINE_LLM__MODEL=ollama/mistral:7b-instruct-q4  # quantized, less RAM
 
 # OpenAI
 MEMORYWEAVE_PIPELINE_LLM__MODEL=openai/gpt-4o-mini

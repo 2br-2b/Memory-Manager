@@ -122,8 +122,8 @@ React + Vite + TypeScript UI in `ui/`. Connects to the MemoryWeave REST API via 
 ## Stage 5 — Ops & Hardening
 
 - [x] **Prometheus metrics** — `GET /metrics` endpoint (public, no auth); `prometheus-client` added to deps; counters/histograms/gauge for ingestion turns, facts, latency, retrieval latency, results count, job queue depth, embedding cache hits/misses; instrumented in `main.py` and `jobs/worker.py`; metrics module at `src/memoryweave/metrics.py`
-- [ ] **Helm chart** — `deploy/helm/` directory; values for Postgres, Qdrant, replicas, resource limits
-- [ ] **Kubernetes manifests** — update `deploy/` for production deployment
+- [x] **Helm chart** — `deploy/helm/` with Chart.yaml, values.yaml, and templates (deployment, service, configmap, secret, ingress, hpa, serviceaccount); bundled Postgres StatefulSet (postgres:17) and qdrant/qdrant sub-chart as optional deps; postgres init SQL in ConfigMap; existingSecret support for Vault/ESO
+- [x] **Kubernetes manifests** — covered by Helm chart; `deploy/helm/` is the production deployment artefact
 
 ---
 
@@ -131,9 +131,10 @@ React + Vite + TypeScript UI in `ui/`. Connects to the MemoryWeave REST API via 
 
 - [x] **Embedding caching** — `CachedEmbeddingProvider` wraps any `EmbeddingProvider`; LRU keyed on text; `MEMORYWEAVE_EMBEDDING__CACHE_SIZE` env var (default 1024, 0 = disabled); cache hits/misses tracked via Prometheus counters; wired into `make_embedding_provider()`; unit tests in `tests/unit/test_embedding_cache.py`
 - [ ] **NER-based entropy** — current entropy scoring is heuristic-only; add spaCy NER for named-entity bonus
-- [x] **Expand unit test coverage** — added `TestExtractContradictionList`, `TestImportanceBoostLogic`, `TestSourceAttributionLogic` to `test_ingestion_helpers.py`; `test_embedding_cache.py` for `CachedEmbeddingProvider`; 296 unit tests total
-- [ ] **Test user creation** — `scripts/ingest_turns.py` already calls `ensure_user_exists()` which creates the user via first-ingest upsert; integration tests in `tests/integration/` should do the same in their fixtures — add `ensure_test_user()` helper to `tests/conftest.py`
-- [ ] **Structured logging** — add request IDs and trace context to log lines
+- [x] **Expand unit test coverage** — added `TestExtractContradictionList`, `TestImportanceBoostLogic`, `TestSourceAttributionLogic` to `test_ingestion_helpers.py`; `test_embedding_cache.py` for `CachedEmbeddingProvider`; `test_ratelimit.py` for `RateLimitMiddleware`/`TokenBucket`; 307 unit tests total
+- [x] **Test user creation** — `ensure_test_user()` helper added to `tests/conftest.py`; calls `postgres.upsert_user(user_id)` to guarantee the user row exists before any ingest/retrieve operations in integration tests
+- [x] **Structured logging** — `_RequestIDMiddleware` in `main.py`; reads/generates `X-Request-ID`, binds `request_id`/`method`/`path` into structlog context for the duration of each request; echoed in response header; debug log on completion with status + duration_ms
+- [x] **Rate limiting** — `RateLimitMiddleware` in `src/memoryweave/ratelimit.py`; token-bucket per user_id; separate ingest (5 req/s) and retrieve (10 req/s) buckets; burst multiplier; LRU eviction at 10k users; admin scope exempt; returns HTTP 429 with `Retry-After`; 11 unit tests
 - [ ] **Future: user-facing question pings** — system that proactively surfaces clarification questions to the user outside of conversation (webhook, notification service, etc.)
 
 ---

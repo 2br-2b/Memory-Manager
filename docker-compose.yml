@@ -16,6 +16,9 @@ services:
       MEMORYWEAVE_STORAGE__POSTGRES__DSN: postgresql://postgres:postgres@postgres:5432/memoryweave
       MEMORYWEAVE_STORAGE__QDRANT__URL: http://qdrant:6333
       MEMORYWEAVE_PIPELINE_LLM__API_BASE: http://ollama:11434
+      # Auth is enabled by default in docker-compose. Set to "none" to disable.
+      # When mode=api_key you must also set MEMORYWEAVE_AUTH__API_KEYS in your .env.
+      MEMORYWEAVE_AUTH__MODE: ${MEMORYWEAVE_AUTH__MODE:-api_key}
     depends_on:
       postgres:
         condition: service_healthy
@@ -67,9 +70,7 @@ services:
 
   # ── Ollama (optional — only needed for local LLM) ───────────
   # Usage: docker compose --profile llm up
-  # First time:
-  #   docker compose --profile llm exec ollama ollama pull llama3.2:3b
-  #   docker compose --profile llm exec ollama ollama pull nomic-embed-text
+  # Models are pulled automatically on first start via the init container below.
   ollama:
     profiles: [llm]
     image: ollama/ollama:latest
@@ -77,7 +78,35 @@ services:
       - "11434:11434"
     volumes:
       - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
     restart: unless-stopped
+
+  # Pulls the required models on first run, then exits.
+  # Re-runs are safe — "ollama pull" is idempotent.
+  ollama-init:
+    profiles: [llm]
+    image: ollama/ollama:latest
+    depends_on:
+      ollama:
+        condition: service_healthy
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        echo "Pulling mistral:7b-instruct ..."
+        ollama pull mistral:7b-instruct
+        echo "Pulling nomic-embed-text ..."
+        ollama pull nomic-embed-text
+        echo "Done."
+    restart: "no"
 
 volumes:
   postgres_data:

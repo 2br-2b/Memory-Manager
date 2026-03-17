@@ -60,6 +60,14 @@ def bm25_encoder() -> BM25SparseEncoder:
     return BM25SparseEncoder()
 
 
+@pytest.fixture(autouse=True)
+def _reset_settings_cache() -> None:
+    """Reset the get_settings() singleton before each test so that env-var
+    mutations in one test cannot leak into another via the cached instance."""
+    import memoryweave.config as _cfg
+    _cfg._settings = None
+
+
 @pytest.fixture
 def settings() -> Settings:
     from memoryweave.config import Settings

@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "memoryweave.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "memoryweave.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: {{ .Values.service.targetPort }}
+      protocol: TCP
+  selector:
+    {{- include "memoryweave.selectorLabels" . | nindent 4 }}

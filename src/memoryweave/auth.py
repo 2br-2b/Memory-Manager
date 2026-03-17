@@ -154,7 +154,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             return JSONResponse({"detail": "Invalid API key"}, status_code=401)
 
         # Check env-var master keys (fast path — no DB). Always admin scope.
-        for master_key in settings.auth.api_keys:
+        for master_key in settings.auth.api_keys_list:
             if hmac.compare_digest(token, master_key):
                 request.state.auth_user_id = None
                 request.state.auth_scope = AuthScope.ADMIN

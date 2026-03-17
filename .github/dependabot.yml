@@ -19,3 +19,21 @@ updates:
         dependency-type: "production"
       ui-dev-dependencies:
         dependency-type: "development"
+
+  # Docker base images — Dockerfile
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+
+  # Helm chart dependencies (qdrant sub-chart)
+  - package-ecosystem: "helm"
+    directory: "/deploy/helm"
+    schedule:
+      interval: "weekly"
+
+  # GitHub Actions
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
