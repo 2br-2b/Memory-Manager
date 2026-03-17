@@ -224,4 +224,6 @@ __marimo__/
 # UI — node_modules and local npm cache
 ui/node_modules/
 ui/.npm-cache/
+.npm-cache/
 ui/dist/
+.claude/*.local.*
