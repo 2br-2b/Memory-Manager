@@ -31,6 +31,8 @@ from memoryweave.models import (
     MergeTagRequest,
     QuestionStatus,
     QuestionPriority,
+    QuestionPatch,
+    ConversationSearchRequest,
 )
 from memoryweave.processing.embedding import EmbeddingProvider, make_embedding_provider
 from memoryweave.processing.reranker import CrossEncoderReranker
@@ -372,6 +374,28 @@ async def invalidate_memory(memory_id: str):
     return {"invalidated": True}
 
 
+@app.post("/api/v1/memories/{memory_id}/pin", response_model=MemoryRecord, tags=["memories"])
+async def pin_memory(memory_id: str):
+    """Pin a memory so it bypasses decay and is always retrieved."""
+    from uuid import UUID
+    patch = MemoryPatch(pinned=True)
+    updated = await state.postgres.patch_memory(UUID(memory_id), patch)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Memory not found")
+    return updated
+
+
+@app.post("/api/v1/memories/{memory_id}/unpin", response_model=MemoryRecord, tags=["memories"])
+async def unpin_memory(memory_id: str):
+    """Unpin a memory."""
+    from uuid import UUID
+    patch = MemoryPatch(pinned=False)
+    updated = await state.postgres.patch_memory(UUID(memory_id), patch)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Memory not found")
+    return updated
+
+
 async def _reembed_memory(memory: MemoryRecord) -> None:
     try:
         dense = await state.embedder.embed_one(memory.content)
@@ -466,6 +490,53 @@ async def get_questions(user_id: str, status: Optional[QuestionStatus] = None, p
     questions = await state.postgres.get_questions(user_id, status, priority)
     return {"questions": questions}
 
+
+@app.patch("/api/v1/questions/{question_id}", tags=["questions"])
+async def patch_question(question_id: str, patch: QuestionPatch):
+    """Update a clarification question's status (answer, dismiss, etc.)."""
+    from uuid import UUID
+    updated = await state.postgres.update_question_status(
+        UUID(question_id), patch.status, patch.answer
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Question not found")
+    return updated
+
+
+# ─────────────────────────────────────────────────────────────
+# Conversations
+# ─────────────────────────────────────────────────────────────
+
+@app.get("/api/v1/conversations", tags=["conversations"])
+async def list_conversations(
+    user_id: str = Query(...),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+):
+    """List conversation sessions for a user, ordered by most recent."""
+    import math
+    sessions, total = await state.postgres.list_sessions(user_id, page, page_size)
+    return {
+        "sessions": sessions,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "pages": math.ceil(total / page_size) if total else 1,
+    }
+
+
+@app.post("/api/v1/conversations/search", tags=["conversations"])
+async def search_conversations(request: ConversationSearchRequest):
+    """Full-text search over raw conversation history."""
+    turns = await state.postgres.search_conversations(
+        user_id=request.user_id,
+        query=request.query,
+        session_id=request.session_id,
+        date_from=request.date_from,
+        date_to=request.date_to,
+        top_k=request.top_k,
+    )
+    return {"query": request.query, "turns": turns}
 
 
 # ─────────────────────────────────────────────────────────────

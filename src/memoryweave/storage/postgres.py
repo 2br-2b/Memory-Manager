@@ -709,14 +709,21 @@ class PostgresStore:
                 question_id,
             )
 
+    async def get_question(self, question_id: UUID) -> Optional[ClarificationQuestion]:
+        async with self.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT * FROM clarification_questions WHERE id=$1", question_id
+            )
+        return _row_to_question(row) if row else None
+
     async def update_question_status(
         self,
         question_id: UUID,
         status: QuestionStatus,
         answer: Optional[str] = None,
-    ) -> None:
+    ) -> Optional[ClarificationQuestion]:
         async with self.acquire() as conn:
-            await conn.execute(
+            row = await conn.fetchrow(
                 """
                 UPDATE clarification_questions SET
                     status = $2,
@@ -724,9 +731,98 @@ class PostgresStore:
                     answered_at = CASE WHEN $2 IN ('answered', 'auto_answered') THEN NOW() ELSE answered_at END,
                     updated_at = NOW()
                 WHERE id = $1
+                RETURNING *
                 """,
                 question_id, status.value, answer,
             )
+        return _row_to_question(row) if row else None
+
+    async def list_sessions(
+        self,
+        user_id: str,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[dict[str, object]], int]:
+        offset = (page - 1) * page_size
+        async with self.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT session_id,
+                       MIN(timestamp) AS started_at,
+                       MAX(timestamp) AS last_turn_at,
+                       COUNT(*) AS turn_count
+                FROM episodic_log
+                WHERE user_id = (SELECT id FROM users WHERE external_id = $1)
+                GROUP BY session_id
+                ORDER BY last_turn_at DESC
+                LIMIT $2 OFFSET $3
+                """,
+                user_id, page_size, offset,
+            )
+            total_val = await conn.fetchval(
+                """
+                SELECT COUNT(DISTINCT session_id)
+                FROM episodic_log
+                WHERE user_id = (SELECT id FROM users WHERE external_id = $1)
+                """,
+                user_id,
+            )
+        sessions = [
+            {
+                "session_id": r["session_id"],
+                "started_at": r["started_at"],
+                "last_turn_at": r["last_turn_at"],
+                "turn_count": r["turn_count"],
+            }
+            for r in rows
+        ]
+        return sessions, int(total_val or 0)
+
+    async def search_conversations(
+        self,
+        user_id: str,
+        query: str,
+        session_id: Optional[str] = None,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        top_k: int = 10,
+    ) -> list[dict[str, object]]:
+        conditions: list[str] = ["user_id = (SELECT id FROM users WHERE external_id = $1)"]
+        params: list[object] = [user_id]
+        idx = 2
+
+        if session_id:
+            conditions.append(f"session_id = ${idx}")
+            params.append(session_id)
+            idx += 1
+
+        if date_from:
+            conditions.append(f"timestamp >= ${idx}::timestamptz")
+            params.append(date_from)
+            idx += 1
+
+        if date_to:
+            conditions.append(f"timestamp <= ${idx}::timestamptz")
+            params.append(date_to)
+            idx += 1
+
+        conditions.append(f"to_tsvector('english', content) @@ plainto_tsquery('english', ${idx})")
+        params.append(query)
+        idx += 1
+
+        where_clause = " AND ".join(conditions)
+        sql = (
+            f"SELECT role, content, session_id, timestamp, turn_index "
+            f"FROM episodic_log WHERE {where_clause} "
+            f"ORDER BY ts_rank(to_tsvector('english', content), plainto_tsquery('english', ${idx - 1})) DESC "
+            f"LIMIT ${idx}"
+        )
+        params.append(top_k)
+
+        async with self.acquire() as conn:
+            rows = await conn.fetch(sql, *params)
+
+        return [dict(r) for r in rows]
 
     # ─────────────────────────────────────────────────────────────
     # Job queue (SKIP LOCKED)

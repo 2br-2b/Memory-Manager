@@ -64,7 +64,7 @@ Remaining Stage 1b items (deferred to Stage 2/3):
 - [x] `mcp>=1.0` added to `pyproject.toml` and `uv.lock`
 - [ ] Wire MCP server into `main.py` lifespan alongside FastAPI (optional — server runs standalone)
 - [ ] Add MCP integration tests
-- [ ] Add REST endpoints for new resources: `POST /api/v1/memories/{id}/pin`, `GET /api/v1/questions`, `PATCH /api/v1/questions/{id}`, `GET /api/v1/conversations`, `POST /api/v1/conversations/search`
+- [x] Add REST endpoints for new resources: `POST /api/v1/memories/{id}/pin`, `POST /api/v1/memories/{id}/unpin`, `GET /api/v1/questions`, `PATCH /api/v1/questions/{id}`, `GET /api/v1/conversations`, `POST /api/v1/conversations/search`
 
 ---
 

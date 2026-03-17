@@ -342,6 +342,20 @@ class MergeTagRequest(BaseModel):
     merge_into: str
 
 
+class QuestionPatch(BaseModel):
+    status: QuestionStatus
+    answer: Optional[str] = None
+
+
+class ConversationSearchRequest(BaseModel):
+    user_id: str
+    query: str
+    session_id: Optional[str] = None
+    date_from: Optional[str] = None
+    date_to: Optional[str] = None
+    top_k: int = Field(default=10, ge=1, le=100)
+
+
 class ConsolidationStatus(BaseModel):
     last_run: Optional[dict[str, Any]] = None
     current_run: Optional[dict[str, Any]] = None
