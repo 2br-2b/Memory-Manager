@@ -142,7 +142,7 @@ cd ui && npm run lint
 cd ui && npm run build
 ```
 
-`VITE_API_BASE` defaults to `http://localhost:8005`. The dev server runs on port 5173. In Docker, the `ui` service (profile `app`) sets `VITE_API_BASE=http://memoryweave:8000`.
+`VITE_API_BASE` defaults to `http://localhost:8005`. The dev server runs on port 5173. In Docker, the `ui` service (profile `app`) sets `VITE_API_BASE=http://memoryweave:8005`.
 
 ## Localization (Crowdin)
 

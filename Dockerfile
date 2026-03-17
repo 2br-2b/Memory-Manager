@@ -48,10 +48,10 @@ COPY --chown=memoryweave alembic.ini ./
 
 USER memoryweave
 
-EXPOSE 8000
+EXPOSE 8005
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8005/health')" || exit 1
 
 ENV PATH="/app/.venv/bin:$PATH"
 ENV PYTHONPATH="/app/src"
@@ -61,6 +61,6 @@ ENV HF_HOME=/app/.cache/huggingface
 # For dev with live reload, use: uvicorn memoryweave.main:app --reload --workers 1
 CMD ["uvicorn", "memoryweave.main:app", \
      "--host", "0.0.0.0", \
-     "--port", "8000", \
+     "--port", "8005", \
      "--workers", "1", \
      "--loop", "uvloop"]

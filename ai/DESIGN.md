@@ -1887,10 +1887,10 @@ COPY migrations/ ./migrations/
 RUN useradd -m -u 1000 memoryweave && chown -R memoryweave /app
 USER memoryweave
 
-EXPOSE 8000
+EXPOSE 8005
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
-  CMD curl -f http://localhost:8000/health || exit 1
+  CMD curl -f http://localhost:8005/health || exit 1
 
 ENV PATH="/app/.venv/bin:$PATH"
 ENV PYTHONPATH="/app/src"
@@ -1899,7 +1899,7 @@ ENV PYTHONPATH="/app/src"
 # NOTIFY listener) run inside this process. Multiple uvicorn workers would
 # each spawn their own task set and compete on the job queue.
 CMD ["uvicorn", "memoryweave.main:app", \
-     "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--loop", "uvloop"]
+     "--host", "0.0.0.0", "--port", "8005", "--workers", "1", "--loop", "uvloop"]
 ```
 
 The docker-compose dev override adds `--reload` for live code reloading:
@@ -1907,7 +1907,7 @@ The docker-compose dev override adds `--reload` for live code reloading:
 ```yaml
 # in docker-compose.yml (dev)
 command: ["uvicorn", "memoryweave.main:app",
-          "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--reload"]
+          "--host", "0.0.0.0", "--port", "8005", "--workers", "1", "--reload"]
 volumes:
   - ./src:/app/src
 ```
@@ -1928,7 +1928,7 @@ services:
       context: ..
       dockerfile: Dockerfile
     ports:
-      - "8000:8000"
+      - "8005:8005"
     environment:
       MEMORYWEAVE_STORAGE__QDRANT__URL: http://qdrant:6333
       MEMORYWEAVE_STORAGE__POSTGRES__DSN: postgresql://postgres:postgres@postgres:5432/memoryweave
@@ -1964,7 +1964,7 @@ services:
       - ../ui:/app
       - /app/node_modules
     environment:
-      VITE_API_BASE: http://localhost:8000
+      VITE_API_BASE: http://localhost:8005
     depends_on:
       - memoryweave
 
@@ -2885,7 +2885,7 @@ image:
 
 service:
   type: ClusterIP
-  port: 8000
+  port: 8005
 
 ingress:
   enabled: false
@@ -2989,7 +2989,7 @@ consolidationJob:
 
 podAnnotations:
   prometheus.io/scrape: "true"
-  prometheus.io/port: "8000"
+  prometheus.io/port: "8005"
   prometheus.io/path: "/metrics"
 
 podSecurityContext:
@@ -3167,7 +3167,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - name: http
-              containerPort: 8000
+              containerPort: 8005
           livenessProbe:
             httpGet:
               path: /health

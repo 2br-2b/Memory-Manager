@@ -64,12 +64,12 @@ uv run uvicorn memoryweave.main:app --reload --reload-exclude "logs/*" --reload-
 
 ## API
 
-Interactive docs at http://localhost:8000/docs
+Interactive docs at http://localhost:8005/docs
 
 ### Ingest a memory
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/ingest/turn \
+curl -X POST http://localhost:8005/api/v1/ingest/turn \
   -H "Content-Type: application/json" \
   -d '{
     "user_id": "john",
@@ -88,13 +88,13 @@ Response:
 ### Check job status
 
 ```bash
-curl http://localhost:8000/api/v1/ingest/job/{job_id}
+curl http://localhost:8005/api/v1/ingest/job/{job_id}
 ```
 
 ### Retrieve memories
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/retrieve \
+curl -X POST http://localhost:8005/api/v1/retrieve \
   -H "Content-Type: application/json" \
   -d '{
     "user_id": "john",
@@ -106,13 +106,13 @@ curl -X POST http://localhost:8000/api/v1/retrieve \
 ### List memories
 
 ```bash
-curl "http://localhost:8000/api/v1/memories?user_id=john&status=valid&sort=importance"
+curl "http://localhost:8005/api/v1/memories?user_id=john&status=valid&sort=importance"
 ```
 
 ### Pin a memory (always retrieved regardless of age)
 
 ```bash
-curl -X PATCH http://localhost:8000/api/v1/memories/{memory_id} \
+curl -X PATCH http://localhost:8005/api/v1/memories/{memory_id} \
   -H "Content-Type: application/json" \
   -d '{"pinned": true}'
 ```
@@ -122,13 +122,13 @@ curl -X PATCH http://localhost:8000/api/v1/memories/{memory_id} \
 `memory_list_tags` returns the full tag hierarchy with memory counts. Available as an MCP tool and via the REST endpoint:
 
 ```bash
-curl http://localhost:8000/api/v1/tags
+curl http://localhost:8005/api/v1/tags
 ```
 
 ### Create a tag
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/tags \
+curl -X POST http://localhost:8005/api/v1/tags \
   -H "Content-Type: application/json" \
   -d '{"path": "person.preferences.music", "description": "Music preferences and genres"}'
 ```
@@ -136,7 +136,7 @@ curl -X POST http://localhost:8000/api/v1/tags \
 ### Merge two tags
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/tags/person.preferences.hiking/merge \
+curl -X POST http://localhost:8005/api/v1/tags/person.preferences.hiking/merge \
   -H "Content-Type: application/json" \
   -d '{"merge_into": "person.preferences.outdoor-activities"}'
 ```
@@ -144,7 +144,7 @@ curl -X POST http://localhost:8000/api/v1/tags/person.preferences.hiking/merge \
 ### User stats
 
 ```bash
-curl http://localhost:8000/api/v1/admin/stats/john
+curl http://localhost:8005/api/v1/admin/stats/john
 ```
 
 ---

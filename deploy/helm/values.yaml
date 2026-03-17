@@ -27,7 +27,7 @@ serviceAccount:
 podAnnotations:
   prometheus.io/scrape: "true"
   prometheus.io/path: "/metrics"
-  prometheus.io/port: "8000"
+  prometheus.io/port: "8005"
 
 podLabels: {}
 
@@ -47,8 +47,8 @@ securityContext:
 # ── Service ──────────────────────────────────────────────────────────────
 service:
   type: ClusterIP
-  port: 8000
-  targetPort: 8000
+  port: 8005
+  targetPort: 8005
 
 # ── Ingress ──────────────────────────────────────────────────────────────
 ingress:
@@ -82,7 +82,7 @@ autoscaling:
 livenessProbe:
   httpGet:
     path: /health
-    port: 8000
+    port: 8005
   initialDelaySeconds: 30
   periodSeconds: 15
   timeoutSeconds: 5
@@ -91,7 +91,7 @@ livenessProbe:
 readinessProbe:
   httpGet:
     path: /ready
-    port: 8000
+    port: 8005
   initialDelaySeconds: 20
   periodSeconds: 10
   timeoutSeconds: 5

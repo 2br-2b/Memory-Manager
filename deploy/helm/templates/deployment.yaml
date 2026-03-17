@@ -42,7 +42,7 @@ spec:
 
           ports:
             - name: http
-              containerPort: 8000
+              containerPort: 8005
               protocol: TCP
 
           envFrom:
