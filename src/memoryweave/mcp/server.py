@@ -668,6 +668,22 @@ _TOOL_SCHEMAS: list[dict[str, Any]] = [
             "required": ["path"],
         },
     },
+    {
+        "name": "memory_list_tags",
+        "description": (
+            "List all tags in the hierarchy with memory counts. "
+            "Returns the full tag tree ordered by path. "
+            "Optionally filter to a subtree using the root parameter."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "include_deprecated": {"type": "boolean"},
+                "root": {"type": "string"},
+            },
+            "required": [],
+        },
+    },
 ]
 
 

@@ -39,7 +39,7 @@ These items improve correctness and schema integrity before the MCP server is bu
 - [x] **Coreference resolution in extraction** — `get_recent_turns()` fetches 3 prior turns; passed to `extraction_user()` as read-only prior context; prompt includes coreference resolution guidance
 
 Remaining Stage 1b items (deferred to Stage 2/3):
-- [ ] **Subtag auto-expansion in filters** — when a tag filter like `person.preferences` is applied, expand to include all descendants via the tag closure table before constructing the Qdrant filter
+- [x] **Subtag auto-expansion in filters** — when a tag filter like `person.preferences` is applied, expand to include all descendants via the tag closure table before constructing the Qdrant filter
 - [ ] **Tag merge subtree rules** — implement full parent/child merge logic in `ConsolidationService`: leaf→leaf, parent→parent (reparent children), parent→child (collapse), child→parent; run contradiction check on moved memories (DESIGN §7.3)
 - [ ] **Question-answer detection in ingestion (Stage 4.5)** — after tag assignment, check if the turn answers any pending `ClarificationQuestion` via embedding similarity + LLM confirm; mark question answered and ingest the answer as a new memory (DESIGN §5.2 Stage 4.5)
 
@@ -62,7 +62,7 @@ Remaining Stage 1b items (deferred to Stage 2/3):
   - [x] `tag_create` / `tag_merge` / `tag_rename` — taxonomy management; protected subtrees blocked
 - [x] `.mcp.json` config file for Claude Code users
 - [x] `mcp>=1.0` added to `pyproject.toml` and `uv.lock`
-- [ ] Wire MCP server into `main.py` lifespan alongside FastAPI (optional — server runs standalone)
+- [x] Wire MCP server into `main.py` lifespan alongside FastAPI (optional — server runs standalone)
 - [x] Add MCP integration tests
 - [x] Add REST endpoints for new resources: `POST /api/v1/memories/{id}/pin`, `POST /api/v1/memories/{id}/unpin`, `GET /api/v1/questions`, `PATCH /api/v1/questions/{id}`, `GET /api/v1/conversations`, `POST /api/v1/conversations/search`
 

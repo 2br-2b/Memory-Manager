@@ -69,7 +69,12 @@ class RetrievalService:
         filter_min_importance: float | None = None
         if filters:
             if filters.tags:
-                filter_tags = filters.tags
+                # Expand each tag to include all descendants via the closure table
+                expanded: set[str] = set()
+                for tag in filters.tags:
+                    paths = await self.postgres.get_tag_subtree_paths(tag)
+                    expanded.update(paths if paths else [tag])
+                filter_tags = list(expanded)
             if filters.memory_types:
                 filter_memory_types = filters.memory_types
             if filters.valid_at:

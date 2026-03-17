@@ -1,6 +1,8 @@
 {
     "words": [
         "acompletion",
+        "asgi",
+        "ASGI",
         "asyncio",
         "coreference",
         "coreferences",
@@ -19,6 +21,7 @@
         "ILIKE",
         "initdb",
         "initialised",
+        "initialises",
         "isready",
         "itertools",
         "keepalive",
@@ -26,6 +29,7 @@
         "memoryweave",
         "mwpassword",
         "mypy",
+        "newtop",
         "nomic",
         "ollama",
         "openrouter",
@@ -44,6 +48,7 @@
         "Reranker",
         "reranking",
         "retag",
+        "sess",
         "spacy",
         "stopwords",
         "STOPWORDS",
@@ -58,6 +63,7 @@
         "Upserted",
         "upserts",
         "uvicorn",
-        "uvloop"
+        "uvloop",
+        "zzznomatch"
     ]
 }
