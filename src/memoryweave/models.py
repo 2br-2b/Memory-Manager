@@ -351,8 +351,8 @@ class ConversationSearchRequest(BaseModel):
     user_id: str
     query: str
     session_id: Optional[str] = None
-    date_from: Optional[str] = None
-    date_to: Optional[str] = None
+    date_from: Optional[datetime] = None
+    date_to: Optional[datetime] = None
     top_k: int = Field(default=10, ge=1, le=100)
 
 
@@ -385,7 +385,8 @@ class ApiKeyRecord(BaseModel):
     id: UUID
     name: str
     user_id: str
-    key_prefix: str            # first 8 chars of the plaintext key, for display
+    key_prefix: str            # first 10 chars of the plaintext key, for display
+    scope: Literal["user", "admin"] = "user"
     created_at: datetime
     last_used_at: Optional[datetime] = None
     revoked_at: Optional[datetime] = None
@@ -398,6 +399,7 @@ class ApiKeyRecord(BaseModel):
 class ApiKeyCreateRequest(BaseModel):
     name: str
     user_id: str
+    scope: Literal["user", "admin"] = "user"
 
 
 class ApiKeyCreateResponse(BaseModel):

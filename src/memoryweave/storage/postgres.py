@@ -12,6 +12,7 @@ import json
 import logging
 from contextlib import asynccontextmanager
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any, AsyncIterator, Optional
 from uuid import UUID
 
@@ -269,14 +270,19 @@ class PostgresStore:
             
             logger.info(f"Upserted memory {memory.id} for user {memory.user_id} with tags {memory.tags} and importance {memory.importance}: {memory.content}...")
 
-    async def get_memory(self, memory_id: UUID) -> Optional[MemoryRecord]:
+    async def get_memory(self, memory_id: UUID, user_id: Optional[str] = None) -> Optional[MemoryRecord]:
         async with self.acquire() as conn:
-            row = await conn.fetchrow(
-                "SELECT * FROM memory_records WHERE id=$1", memory_id
-            )
+            if user_id is not None:
+                row = await conn.fetchrow(
+                    "SELECT * FROM memory_records WHERE id=$1 AND user_id=$2", memory_id, user_id
+                )
+            else:
+                row = await conn.fetchrow(
+                    "SELECT * FROM memory_records WHERE id=$1", memory_id
+                )
             return _row_to_memory(row) if row else None
 
-    async def get_memory_history(self, memory_id: UUID) -> list[MemoryRecord]:
+    async def get_memory_history(self, memory_id: UUID, user_id: Optional[str] = None) -> list[MemoryRecord]:
         """Follow the superseded_by chain to return full temporal history."""
         memories: list[MemoryRecord] = []
         current_id: UUID | None = memory_id
@@ -284,9 +290,14 @@ class PostgresStore:
         async with self.acquire() as conn:
             while current_id and current_id not in seen:
                 seen.add(current_id)
-                row = await conn.fetchrow(
-                    "SELECT * FROM memory_records WHERE id=$1", current_id
-                )
+                if user_id is not None:
+                    row = await conn.fetchrow(
+                        "SELECT * FROM memory_records WHERE id=$1 AND user_id=$2", current_id, user_id
+                    )
+                else:
+                    row = await conn.fetchrow(
+                        "SELECT * FROM memory_records WHERE id=$1", current_id
+                    )
                 if not row:
                     break
                 memories.append(_row_to_memory(row))
@@ -352,7 +363,7 @@ class PostgresStore:
             )
         return [_row_to_memory(r) for r in rows], total
 
-    async def patch_memory(self, memory_id: UUID, patch: MemoryPatch) -> Optional[MemoryRecord]:
+    async def patch_memory(self, memory_id: UUID, patch: MemoryPatch, user_id: Optional[str] = None) -> Optional[MemoryRecord]:
         sets: list[str] = []
         params: list[Any] = []
         p = 1
@@ -370,28 +381,40 @@ class PostgresStore:
             sets.append(f"summary=${p}"); params.append(patch.summary); p += 1
 
         if not sets:
-            return await self.get_memory(memory_id)
+            return await self.get_memory(memory_id, user_id=user_id)
 
         sets.append("updated_at=NOW()")
         if patch.content is not None:
             sets.append("qdrant_synced=FALSE")  # Re-embed needed
 
         params.append(memory_id)
+        where = f"id=${p}"
+        if user_id is not None:
+            p += 1
+            params.append(user_id)
+            where += f" AND user_id=${p}"
         async with self.acquire() as conn:
             row = await conn.fetchrow(
                 f"UPDATE memory_records SET {', '.join(sets)} "
-                f"WHERE id=${p} RETURNING *",
+                f"WHERE {where} RETURNING *",
                 *params,
             )
         return _row_to_memory(row) if row else None
 
-    async def invalidate_memory(self, memory_id: UUID) -> bool:
+    async def invalidate_memory(self, memory_id: UUID, user_id: Optional[str] = None) -> bool:
         async with self.acquire() as conn:
-            result = await conn.execute(
-                "UPDATE memory_records SET t_valid_end=NOW(), updated_at=NOW() "
-                "WHERE id=$1 AND is_valid=TRUE",
-                memory_id,
-            )
+            if user_id is not None:
+                result = await conn.execute(
+                    "UPDATE memory_records SET t_valid_end=NOW(), updated_at=NOW() "
+                    "WHERE id=$1 AND user_id=$2 AND is_valid=TRUE",
+                    memory_id, user_id,
+                )
+            else:
+                result = await conn.execute(
+                    "UPDATE memory_records SET t_valid_end=NOW(), updated_at=NOW() "
+                    "WHERE id=$1 AND is_valid=TRUE",
+                    memory_id,
+                )
         return result == "UPDATE 1"
 
     async def increment_access(self, memory_id: UUID) -> None:
@@ -758,20 +781,35 @@ class PostgresStore:
         question_id: UUID,
         status: QuestionStatus,
         answer: Optional[str] = None,
+        user_id: Optional[str] = None,
     ) -> Optional[ClarificationQuestion]:
         async with self.acquire() as conn:
-            row = await conn.fetchrow(
-                """
-                UPDATE clarification_questions SET
-                    status = $2,
-                    answer = COALESCE($3, answer),
-                    answered_at = CASE WHEN $2 IN ('answered', 'auto_answered') THEN NOW() ELSE answered_at END,
-                    updated_at = NOW()
-                WHERE id = $1
-                RETURNING *
-                """,
-                question_id, status.value, answer,
-            )
+            if user_id is not None:
+                row = await conn.fetchrow(
+                    """
+                    UPDATE clarification_questions SET
+                        status = $2,
+                        answer = COALESCE($3, answer),
+                        answered_at = CASE WHEN $2 IN ('answered', 'auto_answered') THEN NOW() ELSE answered_at END,
+                        updated_at = NOW()
+                    WHERE id = $1 AND user_id = $4
+                    RETURNING *
+                    """,
+                    question_id, status.value, answer, user_id,
+                )
+            else:
+                row = await conn.fetchrow(
+                    """
+                    UPDATE clarification_questions SET
+                        status = $2,
+                        answer = COALESCE($3, answer),
+                        answered_at = CASE WHEN $2 IN ('answered', 'auto_answered') THEN NOW() ELSE answered_at END,
+                        updated_at = NOW()
+                    WHERE id = $1
+                    RETURNING *
+                    """,
+                    question_id, status.value, answer,
+                )
         return _row_to_question(row) if row else None
 
     async def get_auto_answerable_questions(self, user_id: str) -> list[ClarificationQuestion]:
@@ -848,8 +886,8 @@ class PostgresStore:
         user_id: str,
         query: str,
         session_id: Optional[str] = None,
-        date_from: Optional[str] = None,
-        date_to: Optional[str] = None,
+        date_from: Optional[datetime] = None,
+        date_to: Optional[datetime] = None,
         top_k: int = 10,
     ) -> list[dict[str, object]]:
         conditions: list[str] = ["user_id = (SELECT id FROM users WHERE external_id = $1)"]
@@ -951,9 +989,14 @@ class PostgresStore:
                     error, job_id,
                 )
 
-    async def get_job(self, job_id: UUID) -> Optional[IngestionJob]:
+    async def get_job(self, job_id: UUID, user_id: Optional[str] = None) -> Optional[IngestionJob]:
         async with self.acquire() as conn:
-            row = await conn.fetchrow("SELECT * FROM ingestion_jobs WHERE id=$1", job_id)
+            if user_id is not None:
+                row = await conn.fetchrow(
+                    "SELECT * FROM ingestion_jobs WHERE id=$1 AND user_id=$2", job_id, user_id
+                )
+            else:
+                row = await conn.fetchrow("SELECT * FROM ingestion_jobs WHERE id=$1", job_id)
         return _row_to_job(row) if row else None
 
     async def job_queue_depth(self) -> int:
@@ -1288,21 +1331,24 @@ class PostgresStore:
         user_id: str,
         key_hash: str,
         key_prefix: str,
+        scope: str = "user",
     ) -> ApiKeyRecord:
         async with self.acquire() as conn:
             row = await conn.fetchrow(
                 """
-                INSERT INTO api_keys (name, user_id, key_hash, key_prefix)
-                VALUES ($1, $2, $3, $4)
+                INSERT INTO api_keys (name, user_id, key_hash, key_prefix, scope)
+                VALUES ($1, $2, $3, $4, $5)
                 RETURNING *
                 """,
-                name, user_id, key_hash, key_prefix,
+                name, user_id, key_hash, key_prefix, scope,
             )
+        assert row is not None
         return ApiKeyRecord(
             id=row["id"],
             name=row["name"],
             user_id=row["user_id"],
             key_prefix=row["key_prefix"],
+            scope=row["scope"],
             created_at=row["created_at"],
             last_used_at=row["last_used_at"],
             revoked_at=row["revoked_at"],
@@ -1325,6 +1371,7 @@ class PostgresStore:
                 name=r["name"],
                 user_id=r["user_id"],
                 key_prefix=r["key_prefix"],
+                scope=r["scope"],
                 created_at=r["created_at"],
                 last_used_at=r["last_used_at"],
                 revoked_at=r["revoked_at"],
@@ -1360,6 +1407,7 @@ class PostgresStore:
             name=row["name"],
             user_id=row["user_id"],
             key_prefix=row["key_prefix"],
+            scope=row["scope"],
             created_at=row["created_at"],
             last_used_at=row["last_used_at"],
             revoked_at=row["revoked_at"],

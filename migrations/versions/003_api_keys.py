@@ -19,9 +19,11 @@ CREATE TABLE api_keys (
     user_id         TEXT NOT NULL,
     key_hash        TEXT NOT NULL UNIQUE,
     key_prefix      TEXT NOT NULL,
+    scope           TEXT NOT NULL DEFAULT 'user',
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_used_at    TIMESTAMPTZ,
-    revoked_at      TIMESTAMPTZ
+    revoked_at      TIMESTAMPTZ,
+    CONSTRAINT api_keys_scope_check CHECK (scope IN ('user', 'admin'))
 );
 
 CREATE INDEX idx_api_keys_user_id ON api_keys (user_id);

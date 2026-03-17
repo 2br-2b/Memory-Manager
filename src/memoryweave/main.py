@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from typing import Optional
+from typing import Literal, Optional
 
 import structlog
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from memoryweave.auth import AuthMiddleware
+from memoryweave.auth import AuthMiddleware, require_admin, require_own_user
 from memoryweave.config import get_settings, Settings
 from memoryweave.jobs.worker import IngestionWorker, periodic_qdrant_resync
 from memoryweave.llm.pipeline import PipelineLLMProvider
@@ -209,15 +209,32 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*", "Authorization", "X-Api-Key"],
-    allow_credentials=True,
+    allow_origins=get_settings().auth.allowed_origins,
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "X-Api-Key", "Content-Type"],
 )
 app.add_middleware(
     AuthMiddleware,
     get_postgres=lambda: state.postgres if hasattr(state, "postgres") else None,
 )
+
+
+from starlette.middleware.base import BaseHTTPMiddleware as _BaseHTTPMiddleware
+from starlette.middleware.base import RequestResponseEndpoint as _RequestResponseEndpoint
+from starlette.responses import Response as _Response
+
+class _CSPMiddleware(_BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next: _RequestResponseEndpoint) -> _Response:
+        response = await call_next(request)
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data:; connect-src 'self'"
+        )
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        return response
+
+app.add_middleware(_CSPMiddleware)
 
 # Build MCP ASGI app (lazy-initialises session_manager) and mount at /mcp.
 # The session_manager lifespan is driven inside the FastAPI lifespan below.
@@ -249,8 +266,8 @@ async def ready():
     try:
         await state.postgres.execute("SELECT 1")
         checks["postgres"] = "ok"
-    except Exception as e:
-        checks["postgres"] = f"error: {e}"
+    except Exception:
+        checks["postgres"] = "error"
         ok = False
 
     try:
@@ -258,12 +275,11 @@ async def ready():
         checks["qdrant"] = "ok" if healthy else "error"
         if not healthy:
             ok = False
-    except Exception as e:
-        checks["qdrant"] = f"error: {e}"
+    except Exception:
+        checks["qdrant"] = "error"
         ok = False
 
     checks["queue_depth"] = await state.postgres.job_queue_depth()
-    checks["llm_model"] = state.settings.pipeline_llm.model
 
     from fastapi.responses import JSONResponse
     return JSONResponse(
@@ -277,8 +293,9 @@ async def ready():
 # ─────────────────────────────────────────────────────────────
 
 @app.post("/api/v1/ingest/turn", response_model=IngestTurnResponse, tags=["ingest"])
-async def ingest_turn(request: IngestTurnRequest):
+async def ingest_turn(request: IngestTurnRequest, http_request: Request):
     """Log a conversation turn and queue it for memory extraction."""
+    require_own_user(http_request, request.user_id)
     job = await state.ingestion_service.enqueue_turn(request)
     return IngestTurnResponse(
         job_id=job.id,
@@ -288,10 +305,14 @@ async def ingest_turn(request: IngestTurnRequest):
 
 
 @app.get("/api/v1/ingest/job/{job_id}", tags=["ingest"])
-async def get_job(job_id: str):
+async def get_job(job_id: str, http_request: Request):
     """Check the status of an ingestion job."""
     from uuid import UUID
-    job = await state.postgres.get_job(UUID(job_id))
+    auth_scope: str = getattr(http_request.state, "auth_scope", "user")
+    auth_user_id: str | None = getattr(http_request.state, "auth_user_id", None)
+    # Non-admin callers can only see their own jobs
+    filter_user_id = None if auth_scope == "admin" else auth_user_id
+    job = await state.postgres.get_job(UUID(job_id), user_id=filter_user_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     return job
@@ -302,8 +323,9 @@ async def get_job(job_id: str):
 # ─────────────────────────────────────────────────────────────
 
 @app.post("/api/v1/retrieve", response_model=RetrieveResponse, tags=["retrieve"])
-async def retrieve(request: RetrieveRequest):
+async def retrieve(request: RetrieveRequest, http_request: Request):
     """Hybrid memory retrieval with optional reranking and MMR diversity."""
+    require_own_user(http_request, request.user_id)
     return await state.retrieval_service.retrieve(
         user_id=request.user_id,
         query=request.query,
@@ -321,15 +343,17 @@ async def retrieve(request: RetrieveRequest):
 
 @app.get("/api/v1/memories", response_model=MemoryListResponse, tags=["memories"])
 async def list_memories(
+    http_request: Request,
     user_id: str = Query(...),
     status: str = Query("valid"),
     memory_types: Optional[str] = Query(None, description="Comma-separated"),
     tags: Optional[str] = Query(None, description="Comma-separated"),
     q: Optional[str] = Query(None),
-    sort: str = Query("recent"),
+    sort: Literal["recent", "importance", "created"] = Query("recent"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ):
+    require_own_user(http_request, user_id)
     types_list = memory_types.split(",") if memory_types else None
     tags_list = tags.split(",") if tags else None
 
@@ -354,24 +378,33 @@ async def list_memories(
 
 
 @app.get("/api/v1/memories/{memory_id}", response_model=MemoryRecord, tags=["memories"])
-async def get_memory(memory_id: str):
+async def get_memory(memory_id: str, http_request: Request):
     from uuid import UUID
-    memory = await state.postgres.get_memory(UUID(memory_id))
+    auth_scope: str = getattr(http_request.state, "auth_scope", "user")
+    auth_user_id: str | None = getattr(http_request.state, "auth_user_id", None)
+    filter_user_id = None if auth_scope == "admin" else auth_user_id
+    memory = await state.postgres.get_memory(UUID(memory_id), user_id=filter_user_id)
     if not memory:
         raise HTTPException(status_code=404, detail="Memory not found")
     return memory
 
 
 @app.get("/api/v1/memories/{memory_id}/history", tags=["memories"])
-async def get_memory_history(memory_id: str):
+async def get_memory_history(memory_id: str, http_request: Request):
     from uuid import UUID
-    return await state.postgres.get_memory_history(UUID(memory_id))
+    auth_scope: str = getattr(http_request.state, "auth_scope", "user")
+    auth_user_id: str | None = getattr(http_request.state, "auth_user_id", None)
+    filter_user_id = None if auth_scope == "admin" else auth_user_id
+    return await state.postgres.get_memory_history(UUID(memory_id), user_id=filter_user_id)
 
 
 @app.patch("/api/v1/memories/{memory_id}", response_model=MemoryRecord, tags=["memories"])
-async def patch_memory(memory_id: str, patch: MemoryPatch):
+async def patch_memory(memory_id: str, patch: MemoryPatch, http_request: Request):
     from uuid import UUID
-    updated = await state.postgres.patch_memory(UUID(memory_id), patch)
+    auth_scope: str = getattr(http_request.state, "auth_scope", "user")
+    auth_user_id: str | None = getattr(http_request.state, "auth_user_id", None)
+    filter_user_id = None if auth_scope == "admin" else auth_user_id
+    updated = await state.postgres.patch_memory(UUID(memory_id), patch, user_id=filter_user_id)
     if not updated:
         raise HTTPException(status_code=404, detail="Memory not found")
     # If content changed, re-embed async (fire and forget)
@@ -381,31 +414,40 @@ async def patch_memory(memory_id: str, patch: MemoryPatch):
 
 
 @app.delete("/api/v1/memories/{memory_id}", tags=["memories"])
-async def invalidate_memory(memory_id: str):
+async def invalidate_memory(memory_id: str, http_request: Request):
     from uuid import UUID
-    success = await state.postgres.invalidate_memory(UUID(memory_id))
+    auth_scope: str = getattr(http_request.state, "auth_scope", "user")
+    auth_user_id: str | None = getattr(http_request.state, "auth_user_id", None)
+    filter_user_id = None if auth_scope == "admin" else auth_user_id
+    success = await state.postgres.invalidate_memory(UUID(memory_id), user_id=filter_user_id)
     if not success:
         raise HTTPException(status_code=404, detail="Memory not found or already invalid")
     return {"invalidated": True}
 
 
 @app.post("/api/v1/memories/{memory_id}/pin", response_model=MemoryRecord, tags=["memories"])
-async def pin_memory(memory_id: str):
+async def pin_memory(memory_id: str, http_request: Request):
     """Pin a memory so it bypasses decay and is always retrieved."""
     from uuid import UUID
+    auth_scope: str = getattr(http_request.state, "auth_scope", "user")
+    auth_user_id: str | None = getattr(http_request.state, "auth_user_id", None)
+    filter_user_id = None if auth_scope == "admin" else auth_user_id
     patch = MemoryPatch(pinned=True)
-    updated = await state.postgres.patch_memory(UUID(memory_id), patch)
+    updated = await state.postgres.patch_memory(UUID(memory_id), patch, user_id=filter_user_id)
     if not updated:
         raise HTTPException(status_code=404, detail="Memory not found")
     return updated
 
 
 @app.post("/api/v1/memories/{memory_id}/unpin", response_model=MemoryRecord, tags=["memories"])
-async def unpin_memory(memory_id: str):
+async def unpin_memory(memory_id: str, http_request: Request):
     """Unpin a memory."""
     from uuid import UUID
+    auth_scope: str = getattr(http_request.state, "auth_scope", "user")
+    auth_user_id: str | None = getattr(http_request.state, "auth_user_id", None)
+    filter_user_id = None if auth_scope == "admin" else auth_user_id
     patch = MemoryPatch(pinned=False)
-    updated = await state.postgres.patch_memory(UUID(memory_id), patch)
+    updated = await state.postgres.patch_memory(UUID(memory_id), patch, user_id=filter_user_id)
     if not updated:
         raise HTTPException(status_code=404, detail="Memory not found")
     return updated
@@ -457,7 +499,8 @@ async def get_tag(path: str):
 
 
 @app.post("/api/v1/tags", tags=["tags"])
-async def create_tag(request: CreateTagRequest):
+async def create_tag(request: CreateTagRequest, http_request: Request):
+    require_admin(http_request)
     parts = request.path.split(".")
     if len(parts) > 5:
         raise HTTPException(status_code=400, detail="Tag depth exceeds maximum (5)")
@@ -472,7 +515,8 @@ async def create_tag(request: CreateTagRequest):
 
 
 @app.patch("/api/v1/tags/{path:path}", tags=["tags"])
-async def update_tag(path: str, patch: TagPatch):
+async def update_tag(path: str, patch: TagPatch, http_request: Request):
+    require_admin(http_request)
     node = await state.postgres.update_tag(path, patch.description)
     if not node:
         raise HTTPException(status_code=404, detail="Tag not found")
@@ -481,7 +525,8 @@ async def update_tag(path: str, patch: TagPatch):
 
 
 @app.post("/api/v1/tags/{path:path}/merge", tags=["tags"])
-async def merge_tag(path: str, request: MergeTagRequest):
+async def merge_tag(path: str, request: MergeTagRequest, http_request: Request):
+    require_admin(http_request)
     source = await state.postgres.get_tag_node(path)
     if not source:
         raise HTTPException(status_code=404, detail="Source tag not found")
@@ -501,17 +546,21 @@ async def merge_tag(path: str, request: MergeTagRequest):
 # ─────────────────────────────────────────────────────────────
 
 @app.get("/api/v1/questions/", tags=["questions"])
-async def get_questions(user_id: str, status: Optional[QuestionStatus] = None, priority: Optional[QuestionPriority] = None):
+async def get_questions(http_request: Request, user_id: str, status: Optional[QuestionStatus] = None, priority: Optional[QuestionPriority] = None):
+    require_own_user(http_request, user_id)
     questions = await state.postgres.get_questions(user_id, status, priority)
     return {"questions": questions}
 
 
 @app.patch("/api/v1/questions/{question_id}", tags=["questions"])
-async def patch_question(question_id: str, patch: QuestionPatch):
+async def patch_question(question_id: str, patch: QuestionPatch, http_request: Request):
     """Update a clarification question's status (answer, dismiss, etc.)."""
     from uuid import UUID
+    auth_scope: str = getattr(http_request.state, "auth_scope", "user")
+    auth_user_id: str | None = getattr(http_request.state, "auth_user_id", None)
+    filter_user_id = None if auth_scope == "admin" else auth_user_id
     updated = await state.postgres.update_question_status(
-        UUID(question_id), patch.status, patch.answer
+        UUID(question_id), patch.status, patch.answer, user_id=filter_user_id
     )
     if not updated:
         raise HTTPException(status_code=404, detail="Question not found")
@@ -524,11 +573,13 @@ async def patch_question(question_id: str, patch: QuestionPatch):
 
 @app.get("/api/v1/conversations", tags=["conversations"])
 async def list_conversations(
+    http_request: Request,
     user_id: str = Query(...),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ):
     """List conversation sessions for a user, ordered by most recent."""
+    require_own_user(http_request, user_id)
     import math
     sessions, total = await state.postgres.list_sessions(user_id, page, page_size)
     return {
@@ -541,8 +592,9 @@ async def list_conversations(
 
 
 @app.post("/api/v1/conversations/search", tags=["conversations"])
-async def search_conversations(request: ConversationSearchRequest):
+async def search_conversations(request: ConversationSearchRequest, http_request: Request):
     """Full-text search over raw conversation history."""
+    require_own_user(http_request, request.user_id)
     turns = await state.postgres.search_conversations(
         user_id=request.user_id,
         query=request.query,
@@ -559,12 +611,14 @@ async def search_conversations(request: ConversationSearchRequest):
 # ─────────────────────────────────────────────────────────────
 
 @app.get("/api/v1/admin/stats/{user_id}", response_model=UserStats, tags=["admin"])
-async def user_stats(user_id: str):
+async def user_stats(user_id: str, http_request: Request):
+    require_admin(http_request)
     return await state.postgres.get_user_stats(user_id)
 
 
 @app.delete("/api/v1/admin/user/{user_id}", tags=["admin"])
-async def delete_user(user_id: str):
+async def delete_user(user_id: str, http_request: Request):
+    require_admin(http_request)
     await state.qdrant.delete_collection(user_id)
     result = await state.postgres.delete_user_data(user_id)
     return {"deleted": True, **result}
@@ -575,8 +629,9 @@ async def delete_user(user_id: str):
 # ─────────────────────────────────────────────────────────────
 
 @app.post("/api/v1/admin/api-keys", response_model=ApiKeyCreateResponse, tags=["admin"])
-async def create_api_key(request: ApiKeyCreateRequest):
+async def create_api_key(request: ApiKeyCreateRequest, http_request: Request):
     """Generate a new API key bound to a user_id. The plaintext key is returned once."""
+    require_admin(http_request)
     from memoryweave.auth import generate_api_key
     plaintext, key_hash = generate_api_key()
     key_prefix = plaintext[:10]
@@ -585,19 +640,22 @@ async def create_api_key(request: ApiKeyCreateRequest):
         user_id=request.user_id,
         key_hash=key_hash,
         key_prefix=key_prefix,
+        scope=request.scope,
     )
     return ApiKeyCreateResponse(key=plaintext, record=record)
 
 
 @app.get("/api/v1/admin/api-keys", response_model=list[ApiKeyRecord], tags=["admin"])
-async def list_api_keys(user_id: Optional[str] = Query(None)):
+async def list_api_keys(http_request: Request, user_id: Optional[str] = Query(None)):
     """List all API keys (optionally filtered by user_id)."""
+    require_admin(http_request)
     return await state.postgres.list_api_keys(user_id=user_id)
 
 
 @app.delete("/api/v1/admin/api-keys/{key_id}", tags=["admin"])
-async def revoke_api_key(key_id: str):
+async def revoke_api_key(key_id: str, http_request: Request):
     """Revoke an API key by its ID."""
+    require_admin(http_request)
     from uuid import UUID
     success = await state.postgres.revoke_api_key(UUID(key_id))
     if not success:
@@ -606,19 +664,22 @@ async def revoke_api_key(key_id: str):
 
 
 @app.get("/api/v1/admin/consolidate/status", tags=["admin"])
-async def consolidation_status():
+async def consolidation_status(http_request: Request):
+    require_admin(http_request)
     last = await state.postgres.get_last_consolidation_run()
     return {"last_run": last, "current_run": None}
 
 
 @app.post("/api/v1/admin/consolidate", tags=["admin"])
-async def trigger_consolidation():
+async def trigger_consolidation(http_request: Request):
     """Manually trigger the tag consolidation job (merge, split, prune)."""
+    require_admin(http_request)
     try:
         result = await state.consolidation_service.run(triggered_by="api")
         return result
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception("Consolidation failed", error=str(e))
+        raise HTTPException(status_code=500, detail="Internal error")
 
 
 # ─────────────────────────────────────────────────────────────

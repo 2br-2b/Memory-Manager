@@ -66,7 +66,7 @@ function AppInner() {
   useEffect(() => {
     getAuthMode()
       .then((r) => setAuthMode(r.mode))
-      .catch(() => setAuthMode("none")); // if server unreachable, default to open
+      .catch(() => setAuthMode("api_key")); // if server unreachable, require auth
   }, []);
 
   // Listen for 401 errors bubbled up from react-query and force re-login

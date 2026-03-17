@@ -160,6 +160,7 @@ class AuthSettings(BaseSettings):
 
     mode: Literal["api_key", "none"] = "none"
     api_keys: list[str] = Field(default_factory=list)
+    allowed_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173", "http://localhost:5174"])
 
 
 class LoggingSettings(BaseModel):
