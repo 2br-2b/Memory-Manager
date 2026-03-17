@@ -32,6 +32,8 @@ class StubLLMProvider:
         user: str,
         max_tokens: int = 1000,
         job_id: str | None = None,
+        stage: str | None = None,
+        mcp_servers_used: list[str] | None = None,
     ) -> Any:
         self._calls.append({"system": system, "user": user, "job_id": job_id})
 

@@ -245,12 +245,15 @@ class IngestionService:
                 logger.debug("Could not fetch prior turns [error=%s]", e)
 
         # ── Stage 2: Extract facts ──────────────────────────────
+        extraction_mcp_servers: list[str] = []
         try:
             extracted = await self.llm.complete_json(
                 system=extraction_system(timestamp),
                 user=extraction_user(role, content, prior_turns or None),
                 max_tokens=1500,
                 job_id=job_id,
+                stage="ingestion",
+                mcp_servers_used=extraction_mcp_servers,
             )
         except Exception as e:
             logger.warning("Extraction failed, storing as episodic [error=%s]", e)
@@ -278,6 +281,7 @@ class IngestionService:
                     session_id=session_id,
                     source_text=content,
                     job_id=job_id,
+                    pipeline_mcp_servers=extraction_mcp_servers,
                 )
                 if stored:
                     facts_stored += 1
@@ -310,6 +314,7 @@ class IngestionService:
         session_id: Optional[str],
         source_text: str,
         job_id: str | None = None,
+        pipeline_mcp_servers: list[str] | None = None,
     ) -> bool:
         statement: str = str(fact["statement"])
         raw_importance = fact.get("importance", 5)
@@ -363,6 +368,14 @@ class IngestionService:
         )
 
         # ── Stage 5: Store ──────────────────────────────────────
+        # If any pipeline MCP tools were invoked during extraction, attribute
+        # the memory to the first server that was called.
+        fact_source_type = SourceType.CONVERSATION
+        fact_source_mcp_tool: Optional[str] = None
+        if pipeline_mcp_servers:
+            fact_source_type = SourceType.MCP_TOOL
+            fact_source_mcp_tool = pipeline_mcp_servers[0]
+
         await self._store_memory(
             user_id=user_id,
             content=statement,
@@ -380,6 +393,8 @@ class IngestionService:
             tag_confidence=tag_confidence,
             contradicts=contradicted_ids,
             contradiction_checked=bool(contradicts_hint),
+            source_type=fact_source_type,
+            source_mcp_tool=fact_source_mcp_tool,
         )
         return True
 

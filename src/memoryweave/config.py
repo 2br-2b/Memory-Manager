@@ -132,6 +132,29 @@ class ConsolidationSettings(BaseSettings):
     max_questions_per_run: int = 20
 
 
+class PipelineMCPServerConfig(BaseModel):
+    """Definition of a single MCP server available to the pipeline LLM."""
+    name: str
+    command: str
+    args: list[str] = Field(default_factory=list)
+    env: dict[str, str] = Field(default_factory=dict)
+    available_in_stages: list[str] = Field(default_factory=list)
+
+
+class PipelineMCPSettings(BaseSettings):
+    """
+    MCP tool plugins that the pipeline LLM can call during its own AI procedures.
+
+    Set via MEMORYWEAVE_PIPELINE_MCP_TOOLS as a JSON array:
+        [{"name": "brave_search", "command": "npx", "args": [...],
+          "env": {}, "available_in_stages": ["reflection"]}]
+    """
+    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_PIPELINE_MCP__")
+
+    tools: list[PipelineMCPServerConfig] = Field(default_factory=lambda: [])
+    tool_call_max_rounds: int = 10
+
+
 class AuthSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_AUTH__")
 
@@ -153,6 +176,7 @@ class Settings(BaseSettings):
 
     storage: StorageSettings = Field(default_factory=StorageSettings)
     pipeline_llm: PipelineLLMSettings = Field(default_factory=PipelineLLMSettings)
+    pipeline_mcp: PipelineMCPSettings = Field(default_factory=PipelineMCPSettings)
     embedding: EmbeddingSettings = Field(default_factory=EmbeddingSettings)
     reranker: RerankerSettings = Field(default_factory=RerankerSettings)
     ingestion: IngestionSettings = Field(default_factory=IngestionSettings)

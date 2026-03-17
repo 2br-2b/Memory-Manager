@@ -223,3 +223,68 @@ Memories:
 
 Return:
 [{{"insight": "...", "source_memory_ids": ["uuid", ...]}}]"""
+
+
+# ─────────────────────────────────────────────────────────────
+# Derivation pass (Phase 3)
+# ─────────────────────────────────────────────────────────────
+
+DERIVATION_SYSTEM = """You are a memory consolidation assistant. Your job is to identify persistent patterns
+in short-lived session memories and derive durable global facts from them.
+
+Return JSON only."""
+
+DERIVATION_USER = """The following are recent SESSION-scoped or STATE-category memories for user "{user_id}".
+Identify patterns that appear persistent and worth keeping as long-term GLOBAL facts.
+For each pattern, also decide if a clarification question should be asked to the user.
+
+Memories:
+{memories}
+
+Return:
+{{
+  "reflections": [
+    {{
+      "insight": "Durable fact to remember",
+      "source_memory_ids": ["uuid", ...],
+      "importance": 1-10
+    }}
+  ],
+  "questions": [
+    {{
+      "question": "Clarifying question text",
+      "source_memory_ids": ["uuid", ...],
+      "priority": "critical|normal|low",
+      "auto_answerable": false
+    }}
+  ]
+}}
+Return empty lists if no patterns are found."""
+
+
+# ─────────────────────────────────────────────────────────────
+# Question generation pass (Phase 3)
+# ─────────────────────────────────────────────────────────────
+
+QUESTION_GEN_SYSTEM = """You are a memory assistant identifying gaps and ambiguities in a user's memory profile.
+Generate clarification questions that would improve the quality and completeness of the memory store.
+Return JSON only."""
+
+QUESTION_GEN_USER = """Review these memories for user "{user_id}" and identify ambiguities, contradictions, or important gaps.
+Generate at most {max_questions} clarifying questions. Only generate questions worth asking — skip trivial ones.
+
+Memories:
+{memories}
+
+Return:
+{{
+  "questions": [
+    {{
+      "question": "Clear, concise question for the user",
+      "source_memory_ids": ["uuid", ...],
+      "priority": "critical|normal|low",
+      "auto_answerable": false,
+      "mcp_tool_hint": "tool_name_or_null"
+    }}
+  ]
+}}"""

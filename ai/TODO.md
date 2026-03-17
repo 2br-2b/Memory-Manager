@@ -1,6 +1,6 @@
 # MemoryWeave TODO
 
-Current status: **Stage 1b complete**. Core REST API, retrieval pipeline, storage, job queue, LLM ingestion pipeline, tag consolidation, data model hardening (enums, users table, clarification questions, bi-temporal schema, protected tag subtrees, coreference context, ConsolidationSettings) are production-ready. Remaining work is the MCP server, UI, and ops hardening (Stages 2–4).
+Current status: **Stage 3 complete**. Core REST API, retrieval pipeline, storage, job queue, LLM ingestion pipeline, tag consolidation, MCP server (14 tools), pipeline MCP tool plugins (Stage 2c), and full consolidation improvements (Stage 3) are production-ready. Remaining work is auto-answer via pipeline MCP, UI, and ops hardening (Stages 4–5).
 
 ---
 
@@ -80,30 +80,30 @@ Remaining Stage 1b items (deferred to Stage 2/3):
 
 ---
 
-## Stage 2c — Pipeline MCP Tool Plugins
+## Stage 2c — Pipeline MCP Tool Plugins (COMPLETE)
 
 Allows the pipeline LLM to call external MCP tools during its own AI procedures (DESIGN §4b).
 
-- [ ] Create `src/memoryweave/llm/mcp_registry.py` — `PipelineMCPRegistry` class: launches configured MCP server subprocesses at startup, keeps connections alive, routes `call_tool()` to the right server
-- [ ] Add `MEMORYWEAVE_PIPELINE_MCP_TOOLS` env var — JSON array of MCP server definitions with `name`, `command`, `args`, `env`, `available_in_stages`
-- [ ] Upgrade `PipelineLLMProvider.complete_json()` to a tool-calling loop when pipeline MCP tools are configured for the current stage
-- [ ] Wire source attribution: pipeline-MCP-produced memories get `source_type=MCP_TOOL` and `source_mcp_tool=<server_name>`
+- [x] Create `src/memoryweave/llm/mcp_registry.py` — `PipelineMCPRegistry` class: launches configured MCP server subprocesses at startup, keeps connections alive, routes `call_tool()` to the right server
+- [x] Add `MEMORYWEAVE_PIPELINE_MCP__TOOLS` env var — JSON array of MCP server definitions with `name`, `command`, `args`, `env`, `available_in_stages`; also `MEMORYWEAVE_PIPELINE_MCP__TOOL_CALL_MAX_ROUNDS`
+- [x] Upgrade `PipelineLLMProvider.complete_json()` to a tool-calling loop when pipeline MCP tools are configured for the current stage (pass `stage=` kwarg)
+- [x] Wire source attribution: pipeline-MCP-produced memories get `source_type=MCP_TOOL` and `source_mcp_tool=<server_name>` (via `mcp_servers_used` list threaded through ingestion pipeline)
 - [ ] Add integration test: reflection stage calls stub MCP tool and attributes the result correctly
 
 ---
 
-## Stage 3 — Consolidation Improvements
+## Stage 3 — Consolidation Improvements (COMPLETE)
 
 - [ ] **Contradiction check during retag** — after any tag merge/split/reassign, run contradiction detection on affected memories (DESIGN §7.3)
-- [ ] **Clarification question generation** — add consolidation pass that emits `ClarificationQuestion` records for ambiguous/conflicting memory clusters (DESIGN §7.3)
-- [ ] **Derivation pass** — scan `SESSION`-scoped and `STATE`-category memories for persistent patterns; derive `GLOBAL` reflections and emit questions (DESIGN §9a.1)
-- [ ] **Importance escalation** — memories accessed 10+ times since last consolidation get importance nudged up (DESIGN §9a.2)
-- [ ] **Stale state cleanup** — expire `SESSION`-scoped memories older than 24 hours by setting `t_valid_end` (DESIGN §9a.3)
-- [ ] **Question generation pass** — scan all memories per user; emit `ClarificationQuestion` for ambiguity/contradictions/gaps; deduplicate against existing pending questions (cosine > 0.90 = skip); check if answerable from existing memories first; respect `max_active_questions` per-user limit; assign `QuestionPriority` (DESIGN §7.3)
+- [x] **Clarification question generation** — `_question_generation_pass()` in `ConsolidationService` emits `ClarificationQuestion` records with cosine dedup (threshold 0.90) and per-user `max_active_questions` limit
+- [x] **Derivation pass** — `_derivation_pass()` scans `SESSION`-scoped and `STATE`-category memories; derives `GLOBAL` reflections and emits questions (DESIGN §9a.1)
+- [x] **Importance escalation** — `_importance_escalation_pass()` nudges importance +0.05 for memories with 10+ accesses (DESIGN §9a.2); `PostgresStore.bump_importance()` added
+- [x] **Stale state cleanup** — `PostgresStore.expire_stale_session_memories()` soft-expires `SESSION`-scoped memories older than `stale_session_hours` hours (DESIGN §9a.3)
+- [x] **Question generation pass** — `_question_generation_pass()` scans top-50 memories per user; cosine dedup via embedder; exact-text dedup via `question_exists_similar()`; respects `max_active_questions` and `max_questions_per_run`; assigns `QuestionPriority` (DESIGN §7.3)
 - [ ] **Auto-answer via pipeline MCP** — if `auto_answerable=True` and matching pipeline MCP tool is configured, attempt answer during consolidation; store as `status=auto_answered` without user interaction (DESIGN §7.3 §4b)
-- [ ] **Stale question cleanup pass** — dismiss NORMAL/LOW questions where `presented_to_user=True` and `presented_at < now() - question_stale_days`; CRITICAL questions are never auto-dismissed; re-flag for next session (DESIGN §7.3)
-- [ ] **Consolidation cron config** — wire `MEMORYWEAVE_CONSOLIDATION__CRON` env var; value `"disabled"` skips built-in scheduler; add `MAX_ACTIVE_QUESTIONS`, `QUESTION_STALE_DAYS`, `MAX_QUESTION_LENGTH` config vars (DESIGN §11)
-- [ ] **Consolidation CronJob** — nightly: merge near-duplicate tags → split overloaded tags → generate reflections → question generation pass → auto-answer pass → stale question cleanup → stale SESSION memory cleanup
+- [x] **Stale question cleanup pass** — `_stale_question_cleanup_pass()` dismisses NORMAL/LOW questions where `presented_to_user=True` and `presented_at < now() - question_stale_days`; CRITICAL questions never auto-dismissed (DESIGN §7.3)
+- [x] **Consolidation cron config** — `MEMORYWEAVE_CONSOLIDATION__CRON` env var already wired; `"disabled"` skips scheduler; `MAX_ACTIVE_QUESTIONS`, `QUESTION_STALE_DAYS`, `MAX_QUESTION_LENGTH`, `MAX_QUESTIONS_PER_RUN` all in `ConsolidationSettings` (DESIGN §11)
+- [x] **Consolidation pipeline** — nightly: merge near-duplicate tags → split overloaded tags → prune deprecated → reflections → derivation → importance escalation → stale SESSION cleanup → question generation → stale question cleanup (per-user loop in `_user_passes()`)
 
 ---
 

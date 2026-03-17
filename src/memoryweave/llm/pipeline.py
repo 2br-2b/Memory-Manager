@@ -29,6 +29,7 @@ import litellm
 from litellm import ModelResponse
 
 from memoryweave.config import PipelineLLMSettings
+from memoryweave.llm.mcp_registry import PipelineMCPRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -81,11 +82,21 @@ class PipelineLLMProvider:
     """
     Wraps LiteLLM for MemoryWeave's internal pipeline calls.
     All methods return parsed Python objects (not raw strings).
+
+    When a ``PipelineMCPRegistry`` is attached and MCP tools are available for
+    the current stage, ``complete_json()`` runs a tool-calling loop: the LLM
+    may call zero or more tools before returning its final JSON response.
     """
 
-    def __init__(self, settings: PipelineLLMSettings, trace: bool = False):
+    def __init__(
+        self,
+        settings: PipelineLLMSettings,
+        trace: bool = False,
+        mcp_registry: PipelineMCPRegistry | None = None,
+    ):
         self.settings = settings
         self._trace = trace
+        self._mcp_registry = mcp_registry
         self._kwargs: dict[str, Any] = {
             "model": settings.model,
             "temperature": settings.temperature,
@@ -125,12 +136,34 @@ class PipelineLLMProvider:
         user: str,
         max_tokens: int = 1000,
         job_id: str | None = None,
+        stage: str | None = None,
+        mcp_servers_used: list[str] | None = None,
     ) -> Any:
         """
         Complete and parse JSON from the response.
+
+        When a ``PipelineMCPRegistry`` is attached and ``stage`` maps to
+        available tools, runs a tool-calling loop before returning the final
+        JSON result.  Falls back to a plain completion when no tools are
+        configured for the stage.
+
         Strips markdown code fences if present.
         Retries once with an error-correction prompt if parsing fails.
         """
+        # Tool-calling path: registry attached and tools available for this stage
+        if self._mcp_registry is not None and stage is not None:
+            tools = self._mcp_registry.tools_for_stage(stage)
+            if tools:
+                return await self._complete_json_with_tools(
+                    system=system,
+                    user=user,
+                    max_tokens=max_tokens,
+                    job_id=job_id,
+                    tools=tools,
+                    mcp_servers_used=mcp_servers_used,
+                )
+
+        # Plain path (no tools)
         raw = await self.complete(system, user, max_tokens, job_id=job_id)
         parsed = _try_parse_json(raw)
         if parsed is not None:
@@ -149,6 +182,124 @@ class PipelineLLMProvider:
 
         logger.error("JSON parse failed after retry [raw=%s]", raw2)
         raise ValueError(f"LLM did not return valid JSON after retry: {raw2[:200]}")
+
+    async def _complete_json_with_tools(
+        self,
+        system: str,
+        user: str,
+        max_tokens: int,
+        job_id: str | None,
+        tools: list[Any],
+        mcp_servers_used: list[str] | None = None,
+    ) -> Any:
+        """
+        Tool-calling loop for pipeline MCP tools.
+
+        The LLM may call zero or more tools before returning its final JSON
+        response. Tool results are appended to the message history and the
+        LLM continues until it emits a final structured response with no
+        further tool calls (or the max-rounds limit is reached).
+        """
+        from memoryweave.llm.mcp_registry import ToolDefinition
+
+        assert self._mcp_registry is not None  # guaranteed by caller
+
+        litellm_tools = [
+            t.to_litellm_tool()
+            for t in tools
+            if isinstance(t, ToolDefinition)
+        ]
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
+
+        settings = self.settings
+        max_rounds: int = getattr(settings, "tool_call_max_rounds", 10)
+
+        for round_num in range(max_rounds):
+            response = await _call_acompletion(
+                messages=messages,
+                tools=litellm_tools,
+                tool_choice="auto",
+                max_tokens=max_tokens,
+                **self._kwargs,
+            )
+            choice = response.choices[0]
+            msg = choice.message
+
+            # If the LLM returned content with no tool calls, we're done
+            tool_calls: list[Any] = getattr(msg, "tool_calls", None) or []
+            if not tool_calls:
+                content = msg.content
+                raw = content.strip() if content is not None else ""
+                if self._trace:
+                    _write_llm_log(
+                        "complete_json_tools", system, user, raw,
+                        self.settings.model, job_id,
+                    )
+                parsed = _try_parse_json(raw)
+                if parsed is not None:
+                    return parsed
+                # Fallback: retry without tools
+                logger.warning(
+                    "JSON parse failed in tool-loop response [round=%d], retrying",
+                    round_num,
+                )
+                correction = (
+                    f"Your previous response could not be parsed as JSON:\n\n{raw}\n\n"
+                    "Please respond with ONLY valid JSON, no markdown, no explanation."
+                )
+                messages.append({"role": "assistant", "content": raw})
+                messages.append({"role": "user", "content": correction})
+                continue
+
+            # Append assistant message with tool_calls so the history is valid
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": msg.content,
+                    "tool_calls": [tc.model_dump() for tc in tool_calls],
+                }
+            )
+
+            # Execute each tool call and append results
+            for tc in tool_calls:
+                fn = tc.function
+                # Qualified name format: "<server_name>__<tool_name>"
+                qualified = fn.name
+                if "__" in qualified:
+                    server_name, tool_name = qualified.split("__", 1)
+                else:
+                    server_name, tool_name = qualified, qualified
+                try:
+                    raw_args: Any = json.loads(fn.arguments) if fn.arguments else {}
+                    tool_args: dict[str, Any] = cast(dict[str, Any], raw_args) if isinstance(raw_args, dict) else {}
+                    tool_result = await self._mcp_registry.call_tool(
+                        server_name, tool_name, tool_args
+                    )
+                    if mcp_servers_used is not None and server_name not in mcp_servers_used:
+                        mcp_servers_used.append(server_name)
+                    logger.info(
+                        "Pipeline MCP tool called [server=%s tool=%s job_id=%s]",
+                        server_name, tool_name, job_id,
+                    )
+                except Exception as exc:
+                    tool_result = f"Tool call failed: {exc}"
+                    logger.warning(
+                        "Pipeline MCP tool call failed [server=%s tool=%s error=%s]",
+                        server_name, tool_name, exc,
+                    )
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc.id,
+                        "content": tool_result,
+                    }
+                )
+
+        logger.error("Tool-calling loop exhausted max rounds [max_rounds=%d]", max_rounds)
+        raise ValueError(f"Pipeline LLM tool-calling loop exceeded {max_rounds} rounds")
 
     async def health_check(self) -> bool:
         try:

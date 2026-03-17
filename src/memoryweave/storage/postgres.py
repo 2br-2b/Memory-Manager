@@ -1052,6 +1052,138 @@ class PostgresStore:
         logger.info("Pruned deprecated empty tags [count=%d]", removed)
         return removed
 
+    async def get_frequently_accessed_memories(
+        self,
+        user_id: str,
+        min_access_count: int = 10,
+        limit: int = 100,
+    ) -> list[MemoryRecord]:
+        """Return valid memories accessed at least ``min_access_count`` times."""
+        async with self.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT * FROM memory_records
+                WHERE user_id = $1
+                  AND is_valid = TRUE
+                  AND access_count >= $2
+                ORDER BY access_count DESC
+                LIMIT $3
+                """,
+                user_id, min_access_count, limit,
+            )
+        return [_row_to_memory(r) for r in rows]
+
+    async def expire_stale_session_memories(
+        self,
+        user_id: str,
+        older_than_hours: int = 24,
+    ) -> int:
+        """
+        Soft-expire SESSION-scoped memories older than ``older_than_hours`` hours
+        by setting t_valid_end = NOW().  Returns the number of memories expired.
+        """
+        async with self.acquire() as conn:
+            result = await conn.execute(
+                """
+                UPDATE memory_records
+                SET t_valid_end = NOW(), is_valid = FALSE,
+                    t_system_invalidated = NOW(), updated_at = NOW()
+                WHERE user_id = $1
+                  AND scope = 'session'
+                  AND is_valid = TRUE
+                  AND t_valid_start < NOW() - ($2 || ' hours')::interval
+                """,
+                user_id, str(older_than_hours),
+            )
+        expired = int(result.split()[-1])
+        logger.info(
+            "Stale session memories expired [user_id=%s count=%d]", user_id, expired
+        )
+        return expired
+
+    async def get_stale_presented_questions(
+        self,
+        user_id: str,
+        stale_days: int,
+    ) -> list[ClarificationQuestion]:
+        """
+        Return PENDING NORMAL/LOW questions that were presented to the user
+        more than ``stale_days`` days ago.  CRITICAL questions are excluded.
+        """
+        async with self.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT * FROM clarification_questions
+                WHERE user_id = $1
+                  AND status = 'pending'
+                  AND priority != 'critical'
+                  AND presented_to_user = TRUE
+                  AND presented_at < NOW() - ($2 || ' days')::interval
+                ORDER BY presented_at ASC
+                """,
+                user_id, str(stale_days),
+            )
+        return [_row_to_question(r) for r in rows]
+
+    async def get_memories_for_question_gen(
+        self,
+        user_id: str,
+        limit: int = 50,
+    ) -> list[MemoryRecord]:
+        """
+        Return the most-important recent valid memories for a user,
+        used as input to the question-generation pass.
+        """
+        async with self.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT * FROM memory_records
+                WHERE user_id = $1 AND is_valid = TRUE
+                ORDER BY importance DESC, created_at DESC
+                LIMIT $2
+                """,
+                user_id, limit,
+            )
+        return [_row_to_memory(r) for r in rows]
+
+    async def question_exists_similar(
+        self,
+        user_id: str,
+        question_text: str,
+    ) -> bool:
+        """
+        Exact-match deduplication guard: return True if a pending question
+        with identical text already exists for the user.
+        (Cosine dedup is handled in the service layer using embeddings.)
+        """
+        async with self.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT 1 FROM clarification_questions
+                WHERE user_id = $1 AND status = 'pending' AND question = $2
+                LIMIT 1
+                """,
+                user_id, question_text,
+            )
+        return row is not None
+
+    async def bump_importance(
+        self,
+        memory_id: UUID,
+        delta: float = 0.05,
+        cap: float = 1.0,
+    ) -> None:
+        """Nudge memory importance upward by ``delta``, capped at ``cap``."""
+        async with self.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE memory_records
+                SET importance = LEAST($2, importance + $3), updated_at = NOW()
+                WHERE id = $1
+                """,
+                memory_id, cap, delta,
+            )
+
 
 # ─────────────────────────────────────────────────────────────
 # Row → model helpers

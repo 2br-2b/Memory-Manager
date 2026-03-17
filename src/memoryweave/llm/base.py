@@ -22,6 +22,8 @@ class LLMProvider(Protocol):
         user: str,
         max_tokens: int = 1000,
         job_id: str | None = None,
+        stage: str | None = None,
+        mcp_servers_used: list[str] | None = None,
     ) -> Any: ...
 
     async def health_check(self) -> bool: ...
