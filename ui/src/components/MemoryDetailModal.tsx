@@ -147,8 +147,8 @@ export default function MemoryDetailModal({ memory, onClose, onUpdated }: Props)
                 <input
                   type="range"
                   min={0}
-                  max={10}
-                  step={0.1}
+                  max={1}
+                  step={0.01}
                   value={editImportance}
                   onChange={(e) =>
                     setEditImportance(parseFloat(e.target.value))
@@ -156,12 +156,12 @@ export default function MemoryDetailModal({ memory, onClose, onUpdated }: Props)
                   className="flex-1 accent-brand-500"
                 />
                 <span className="text-sm text-gray-300 w-10 text-right">
-                  {editImportance.toFixed(1)}
+                  {(editImportance * 10).toFixed(1)}
                 </span>
               </div>
             ) : (
               <span className="text-sm text-gray-200">
-                {memory.importance.toFixed(1)} / 10
+                {(memory.importance * 10).toFixed(1)} / 10
               </span>
             )}
           </div>

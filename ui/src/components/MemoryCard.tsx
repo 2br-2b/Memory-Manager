@@ -21,13 +21,14 @@ const statusColors: Record<string, string> = {
 };
 
 function importanceBar(importance: number) {
-  const pct = Math.min(100, Math.max(0, (importance / 10) * 100));
+  // importance is stored 0–1; display as 0–10
+  const pct = Math.min(100, Math.max(0, importance * 100));
   const color =
-    importance >= 8
+    importance >= 0.8
       ? "bg-red-500"
-      : importance >= 6
+      : importance >= 0.6
         ? "bg-orange-500"
-        : importance >= 4
+        : importance >= 0.4
           ? "bg-yellow-500"
           : "bg-green-500";
   return (
@@ -38,7 +39,7 @@ function importanceBar(importance: number) {
           style={{ width: `${pct}%` }}
         />
       </div>
-      <span className="text-xs text-gray-500">{importance.toFixed(1)}</span>
+      <span className="text-xs text-gray-500">{(importance * 10).toFixed(1)}</span>
     </div>
   );
 }

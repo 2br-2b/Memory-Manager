@@ -14,7 +14,7 @@ export type QuestionId = z.infer<typeof QuestionId>;
 export const MemoryScopeSchema = z.enum(["global", "session"]);
 export type MemoryScope = z.infer<typeof MemoryScopeSchema>;
 
-export const MemoryTypeSchema = z.enum(["episodic", "semantic", "procedural", "working"]);
+export const MemoryTypeSchema = z.enum(["episodic", "semantic", "reflection"]);
 export type MemoryType = z.infer<typeof MemoryTypeSchema>;
 
 export const MemoryCategorySchema = z.enum([

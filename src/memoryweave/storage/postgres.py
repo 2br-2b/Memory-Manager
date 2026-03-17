@@ -1099,6 +1099,35 @@ class PostgresStore:
         Returns the number of tags removed.
         """
         async with self.acquire() as conn:
+            # Remove closure rows first to satisfy the FK constraint before
+            # deleting the tag_nodes rows themselves.
+            await conn.execute(
+                """
+                DELETE FROM tag_closure
+                WHERE ancestor_path IN (
+                    SELECT path FROM tag_nodes
+                    WHERE is_deprecated = TRUE
+                      AND memory_count = 0
+                      AND path NOT LIKE 'source%'
+                      AND path NOT LIKE 'context.system%'
+                      AND path NOT IN (
+                          SELECT DISTINCT parent_path FROM tag_nodes
+                          WHERE parent_path IS NOT NULL AND is_deprecated = FALSE
+                      )
+                )
+                OR descendant_path IN (
+                    SELECT path FROM tag_nodes
+                    WHERE is_deprecated = TRUE
+                      AND memory_count = 0
+                      AND path NOT LIKE 'source%'
+                      AND path NOT LIKE 'context.system%'
+                      AND path NOT IN (
+                          SELECT DISTINCT parent_path FROM tag_nodes
+                          WHERE parent_path IS NOT NULL AND is_deprecated = FALSE
+                      )
+                )
+                """
+            )
             result = await conn.execute(
                 """
                 DELETE FROM tag_nodes
