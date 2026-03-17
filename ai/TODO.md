@@ -1,6 +1,6 @@
 # MemoryWeave TODO
 
-Current status: **Stage 3 complete**. Core REST API, retrieval pipeline, storage, job queue, LLM ingestion pipeline, tag consolidation, MCP server (14 tools), pipeline MCP tool plugins (Stage 2c), and full consolidation improvements (Stage 3) are production-ready. Remaining work is auto-answer via pipeline MCP, UI, and ops hardening (Stages 4–5).
+Current status: **Stage 4.5 complete**. Core REST API, retrieval pipeline, storage, job queue, LLM ingestion pipeline, tag consolidation, MCP server (14 tools), pipeline MCP tool plugins (Stage 2c), full consolidation improvements (Stage 3), tag merge subtree rules, contradiction check during retag, question-answer detection in ingestion (Stage 4.5), and auto-answer via pipeline MCP are all production-ready. Remaining work is UI and ops hardening (Stages 4–5).
 
 ---
 
@@ -40,8 +40,8 @@ These items improve correctness and schema integrity before the MCP server is bu
 
 Remaining Stage 1b items (deferred to Stage 2/3):
 - [x] **Subtag auto-expansion in filters** — when a tag filter like `person.preferences` is applied, expand to include all descendants via the tag closure table before constructing the Qdrant filter
-- [ ] **Tag merge subtree rules** — implement full parent/child merge logic in `ConsolidationService`: leaf→leaf, parent→parent (reparent children), parent→child (collapse), child→parent; run contradiction check on moved memories (DESIGN §7.3)
-- [ ] **Question-answer detection in ingestion (Stage 4.5)** — after tag assignment, check if the turn answers any pending `ClarificationQuestion` via embedding similarity + LLM confirm; mark question answered and ingest the answer as a new memory (DESIGN §5.2 Stage 4.5)
+- [x] **Tag merge subtree rules** — implement full parent/child merge logic in `ConsolidationService`: leaf→leaf, parent→parent (reparent children), parent→child (collapse), child→parent; run contradiction check on moved memories (DESIGN §7.3)
+- [x] **Question-answer detection in ingestion (Stage 4.5)** — after tag assignment, check if the turn answers any pending `ClarificationQuestion` via embedding similarity + LLM confirm; mark question answered and ingest the answer as a new memory (DESIGN §5.2 Stage 4.5)
 
 ---
 
@@ -94,13 +94,13 @@ Allows the pipeline LLM to call external MCP tools during its own AI procedures 
 
 ## Stage 3 — Consolidation Improvements (COMPLETE)
 
-- [ ] **Contradiction check during retag** — after any tag merge/split/reassign, run contradiction detection on affected memories (DESIGN §7.3)
+- [x] **Contradiction check during retag** — after any tag merge/split/reassign, run contradiction detection on affected memories (DESIGN §7.3)
 - [x] **Clarification question generation** — `_question_generation_pass()` in `ConsolidationService` emits `ClarificationQuestion` records with cosine dedup (threshold 0.90) and per-user `max_active_questions` limit
 - [x] **Derivation pass** — `_derivation_pass()` scans `SESSION`-scoped and `STATE`-category memories; derives `GLOBAL` reflections and emits questions (DESIGN §9a.1)
 - [x] **Importance escalation** — `_importance_escalation_pass()` nudges importance +0.05 for memories with 10+ accesses (DESIGN §9a.2); `PostgresStore.bump_importance()` added
 - [x] **Stale state cleanup** — `PostgresStore.expire_stale_session_memories()` soft-expires `SESSION`-scoped memories older than `stale_session_hours` hours (DESIGN §9a.3)
 - [x] **Question generation pass** — `_question_generation_pass()` scans top-50 memories per user; cosine dedup via embedder; exact-text dedup via `question_exists_similar()`; respects `max_active_questions` and `max_questions_per_run`; assigns `QuestionPriority` (DESIGN §7.3)
-- [ ] **Auto-answer via pipeline MCP** — if `auto_answerable=True` and matching pipeline MCP tool is configured, attempt answer during consolidation; store as `status=auto_answered` without user interaction (DESIGN §7.3 §4b)
+- [x] **Auto-answer via pipeline MCP** — if `auto_answerable=True` and matching pipeline MCP tool is configured, attempt answer during consolidation; store as `status=auto_answered` without user interaction (DESIGN §7.3 §4b)
 - [x] **Stale question cleanup pass** — `_stale_question_cleanup_pass()` dismisses NORMAL/LOW questions where `presented_to_user=True` and `presented_at < now() - question_stale_days`; CRITICAL questions never auto-dismissed (DESIGN §7.3)
 - [x] **Consolidation cron config** — `MEMORYWEAVE_CONSOLIDATION__CRON` env var already wired; `"disabled"` skips scheduler; `MAX_ACTIVE_QUESTIONS`, `QUESTION_STALE_DAYS`, `MAX_QUESTION_LENGTH`, `MAX_QUESTIONS_PER_RUN` all in `ConsolidationSettings` (DESIGN §11)
 - [x] **Consolidation pipeline** — nightly: merge near-duplicate tags → split overloaded tags → prune deprecated → reflections → derivation → importance escalation → stale SESSION cleanup → question generation → stale question cleanup (per-user loop in `_user_passes()`)

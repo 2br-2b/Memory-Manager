@@ -14,6 +14,7 @@ from uuid import UUID
 from memoryweave.config import IngestionSettings
 from memoryweave.llm.base import LLMProvider
 from memoryweave.models import (
+    ClarificationQuestion,
     EpisodicEntry,
     EpistemologicalStatus,
     IngestionJob,
@@ -22,6 +23,7 @@ from memoryweave.models import (
     MemoryRecord,
     MemoryScope,
     MemoryType,
+    QuestionStatus,
     SourceType,
 )
 from memoryweave.processing.embedding import EmbeddingProvider
@@ -31,6 +33,8 @@ from memoryweave.processing.prompts import (
     extraction_user,
     CONTRADICTION_SYSTEM,
     format_tag_tree_for_prompt,
+    QUESTION_ANSWER_SYSTEM,
+    QUESTION_ANSWER_USER,
     TAG_SYSTEM,
     tag_user,
 )
@@ -367,6 +371,13 @@ class IngestionService:
             job_id=job_id,
         )
 
+        # ── Stage 4.5: Question-answer detection ───────────────
+        await self._check_question_answers(
+            user_id=user_id,
+            statement=statement,
+            job_id=job_id,
+        )
+
         # ── Stage 5: Store ──────────────────────────────────────
         # If any pipeline MCP tools were invoked during extraction, attribute
         # the memory to the first server that was called.
@@ -397,6 +408,92 @@ class IngestionService:
             source_mcp_tool=fact_source_mcp_tool,
         )
         return True
+
+    async def _check_question_answers(
+        self,
+        user_id: str,
+        statement: str,
+        job_id: str | None = None,
+    ) -> None:
+        """
+        Stage 4.5: Check whether the new statement answers any pending
+        ClarificationQuestion for this user.
+
+        Uses embedding similarity to find candidate questions, then calls
+        the LLM to confirm YES/PARTIAL/NO. On a match the question is marked
+        ANSWERED and the extracted answer is ingested as a new SEMANTIC memory.
+        """
+        try:
+            pending = await self.postgres.get_pending_questions(user_id)
+            if not pending:
+                return
+
+            # Narrow candidates by embedding similarity
+            dense = await self.embedder.embed_one(statement)
+            candidates: list[tuple[float, ClarificationQuestion]] = []
+            for q in pending:
+                try:
+                    q_vec = await self.embedder.embed_one(q.question)
+                    dot = sum(a * b for a, b in zip(dense, q_vec))
+                    norm_a = sum(x * x for x in dense) ** 0.5
+                    norm_b = sum(x * x for x in q_vec) ** 0.5
+                    sim = dot / (norm_a * norm_b) if norm_a and norm_b else 0.0
+                    if sim >= 0.55:
+                        candidates.append((sim, q))
+                except Exception:
+                    continue
+
+            # Check top-3 candidates with LLM
+            candidates.sort(key=lambda t: t[0], reverse=True)
+            for _sim, q in candidates[:3]:
+                try:
+                    raw: Any = await self.llm.complete_json(
+                        system=QUESTION_ANSWER_SYSTEM,
+                        user=QUESTION_ANSWER_USER.format(
+                            question=q.question,
+                            statement=statement,
+                        ),
+                        max_tokens=200,
+                        job_id=job_id,
+                    )
+                    if not isinstance(raw, dict):
+                        continue
+                    result = _any_to_dict(raw)
+                    match = str(result.get("match", "NO")).upper()
+                    if match not in ("YES", "PARTIAL"):
+                        continue
+
+                    answer_text = str(result.get("answer", "")).strip()
+                    if not answer_text:
+                        continue
+
+                    # Mark the question answered
+                    await self.postgres.update_question_status(
+                        q.id, QuestionStatus.ANSWERED
+                    )
+                    logger.info(
+                        "ClarificationQuestion answered by ingestion [user_id=%s question_id=%s match=%s]",
+                        user_id, q.id, match,
+                    )
+
+                    # Ingest the extracted answer as a new memory
+                    await self._store_memory(
+                        user_id=user_id,
+                        content=answer_text,
+                        memory_type=MemoryType.SEMANTIC,
+                        importance=0.7,
+                        t_valid_start=datetime.now(timezone.utc),
+                        source_type=SourceType.CONVERSATION,
+                    )
+                except Exception as e:
+                    logger.debug(
+                        "Question-answer check failed [question_id=%s error=%s]", q.id, e
+                    )
+        except Exception as e:
+            logger.warning(
+                "Stage 4.5 question-answer detection failed [user_id=%s error=%s]",
+                user_id, e,
+            )
 
     async def _check_contradictions(
         self,

@@ -118,6 +118,14 @@ class MockPostgres:
     finish_consolidation_run: AsyncMock = field(default_factory=AsyncMock)
     fail_consolidation_run: AsyncMock = field(default_factory=AsyncMock)
     mark_qdrant_synced: AsyncMock = field(default_factory=AsyncMock)
+    get_auto_answerable_questions: AsyncMock = field(default_factory=AsyncMock)
+    mark_auto_answer_attempted: AsyncMock = field(default_factory=AsyncMock)
+    get_tag_children: AsyncMock = field(default_factory=AsyncMock)
+    reparent_tag: AsyncMock = field(default_factory=AsyncMock)
+    get_memories_by_tag: AsyncMock = field(default_factory=AsyncMock)
+    get_all_user_ids_with_tag: AsyncMock = field(default_factory=AsyncMock)
+    invalidate_memory: AsyncMock = field(default_factory=AsyncMock)
+    patch_memory: AsyncMock = field(default_factory=AsyncMock)
 
 
 def _stub_llm(**completions: Any) -> MagicMock:
@@ -726,3 +734,308 @@ class TestUserPasses:
         # Should have called get_stale_presented_questions with stale_days=3
         call_args = pg.get_stale_presented_questions.call_args
         assert call_args[1]["stale_days"] == 3 or call_args[0][1] == 3
+
+
+# ─────────────────────────────────────────────────────────────
+# Auto-answer pass
+# ─────────────────────────────────────────────────────────────
+
+def _question_auto(
+    hint: str = "my_server__get_user_info",
+    user_id: str = "u1",
+) -> ClarificationQuestion:
+    return ClarificationQuestion(
+        id=uuid4(),
+        user_id=user_id,
+        question="What city does the user live in?",
+        priority=QuestionPriority.NORMAL,
+        status=QuestionStatus.PENDING,
+        auto_answerable=True,
+        mcp_tool_hint=hint,
+    )
+
+
+def _make_mock_registry(tool_result: str = "San Francisco") -> MagicMock:
+    registry = MagicMock()
+    registry.call_tool = AsyncMock(return_value=tool_result)
+    registry.tools_for_stage = MagicMock(return_value=[])
+    return registry
+
+
+class TestAutoAnswerPass:
+    @pytest.mark.asyncio
+    async def test_answers_question_via_mcp(self) -> None:
+        pg = MockPostgres()
+        q = _question_auto(hint="weather__get_location")
+        pg.get_auto_answerable_questions = AsyncMock(return_value=[q])
+        pg.mark_auto_answer_attempted = AsyncMock()
+        pg.upsert_memory = AsyncMock()
+        pg.update_question_status = AsyncMock()
+
+        from memoryweave.storage.tag_cache import TagCache
+        llm = MagicMock()
+        llm.complete_json = AsyncMock(return_value={
+            "answered": True,
+            "answer": "The user lives in San Francisco",
+        })
+        registry = _make_mock_registry("San Francisco")
+        svc = ConsolidationService(
+            postgres=pg,  # type: ignore[arg-type]
+            llm=llm,
+            tag_cache=MagicMock(spec=TagCache),
+            settings=_settings(),
+            mcp_registry=registry,  # type: ignore[arg-type]
+        )
+        answered = await svc._auto_answer_pass("u1")
+
+        assert answered == 1
+        pg.mark_auto_answer_attempted.assert_called_once_with(q.id)
+        pg.update_question_status.assert_called_once_with(q.id, QuestionStatus.AUTO_ANSWERED)
+        pg.upsert_memory.assert_called_once()
+        stored: MemoryRecord = pg.upsert_memory.call_args[0][0]
+        assert "San Francisco" in stored.content
+
+    @pytest.mark.asyncio
+    async def test_skips_when_no_registry(self) -> None:
+        pg = MockPostgres()
+        pg.get_auto_answerable_questions = AsyncMock(return_value=[_question_auto()])
+
+        svc = _make_service(pg)  # no mcp_registry
+        answered = await svc._auto_answer_pass("u1")
+
+        assert answered == 0
+        pg.get_auto_answerable_questions.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_no_questions_returns_zero(self) -> None:
+        pg = MockPostgres()
+        pg.get_auto_answerable_questions = AsyncMock(return_value=[])
+
+        from memoryweave.storage.tag_cache import TagCache
+        registry = _make_mock_registry()
+        svc = ConsolidationService(
+            postgres=pg,  # type: ignore[arg-type]
+            llm=MagicMock(),
+            tag_cache=MagicMock(spec=TagCache),
+            settings=_settings(),
+            mcp_registry=registry,  # type: ignore[arg-type]
+        )
+        answered = await svc._auto_answer_pass("u1")
+        assert answered == 0
+
+    @pytest.mark.asyncio
+    async def test_llm_says_not_answered_skips_storage(self) -> None:
+        pg = MockPostgres()
+        q = _question_auto(hint="srv__tool")
+        pg.get_auto_answerable_questions = AsyncMock(return_value=[q])
+        pg.mark_auto_answer_attempted = AsyncMock()
+        pg.upsert_memory = AsyncMock()
+        pg.update_question_status = AsyncMock()
+
+        from memoryweave.storage.tag_cache import TagCache
+        llm = MagicMock()
+        llm.complete_json = AsyncMock(return_value={"answered": False})
+        registry = _make_mock_registry("irrelevant data")
+        svc = ConsolidationService(
+            postgres=pg,  # type: ignore[arg-type]
+            llm=llm,
+            tag_cache=MagicMock(spec=TagCache),
+            settings=_settings(),
+            mcp_registry=registry,  # type: ignore[arg-type]
+        )
+        answered = await svc._auto_answer_pass("u1")
+        assert answered == 0
+        pg.upsert_memory.assert_not_called()
+        pg.update_question_status.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_tool_error_does_not_crash(self) -> None:
+        pg = MockPostgres()
+        q = _question_auto(hint="broken__tool")
+        pg.get_auto_answerable_questions = AsyncMock(return_value=[q])
+        pg.mark_auto_answer_attempted = AsyncMock()
+        pg.upsert_memory = AsyncMock()
+
+        from memoryweave.storage.tag_cache import TagCache
+        registry = MagicMock()
+        registry.call_tool = AsyncMock(side_effect=RuntimeError("connection refused"))
+        registry.tools_for_stage = MagicMock(return_value=[])
+        llm = MagicMock()
+        llm.complete_json = AsyncMock(return_value={})
+        svc = ConsolidationService(
+            postgres=pg,  # type: ignore[arg-type]
+            llm=llm,
+            tag_cache=MagicMock(spec=TagCache),
+            settings=_settings(),
+            mcp_registry=registry,  # type: ignore[arg-type]
+        )
+        # Should not raise
+        answered = await svc._auto_answer_pass("u1")
+        assert answered == 0
+        pg.upsert_memory.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_plain_tool_name_hint_resolved_via_registry(self) -> None:
+        """A hint without '__' is resolved by scanning tools_for_stage."""
+        from memoryweave.llm.mcp_registry import ToolDefinition
+
+        pg = MockPostgres()
+        q = _question_auto(hint="get_location")  # no server prefix
+        pg.get_auto_answerable_questions = AsyncMock(return_value=[q])
+        pg.mark_auto_answer_attempted = AsyncMock()
+        pg.upsert_memory = AsyncMock()
+        pg.update_question_status = AsyncMock()
+
+        td = ToolDefinition(
+            server_name="location_server",
+            name="get_location",
+            description="Gets user location",
+            input_schema={},
+        )
+        from memoryweave.storage.tag_cache import TagCache
+        registry = MagicMock()
+        registry.tools_for_stage = MagicMock(return_value=[td])
+        registry.call_tool = AsyncMock(return_value="New York")
+        llm = MagicMock()
+        llm.complete_json = AsyncMock(return_value={
+            "answered": True,
+            "answer": "The user lives in New York",
+        })
+        svc = ConsolidationService(
+            postgres=pg,  # type: ignore[arg-type]
+            llm=llm,
+            tag_cache=MagicMock(spec=TagCache),
+            settings=_settings(),
+            mcp_registry=registry,  # type: ignore[arg-type]
+        )
+        answered = await svc._auto_answer_pass("u1")
+        assert answered == 1
+        registry.call_tool.assert_called_once_with(
+            server_name="location_server",
+            tool_name="get_location",
+            args={"question": q.question, "user_id": "u1"},
+        )
+
+
+# ─────────────────────────────────────────────────────────────
+# Merge with rules
+# ─────────────────────────────────────────────────────────────
+
+def _tag_node(path: str, parent: str | None = None, children_count: int = 0) -> TagNode:
+    return TagNode(
+        path=path,
+        label=path.split(".")[-1],
+        parent_path=parent,
+        memory_count=children_count,
+    )
+
+
+class TestMergeWithRules:
+    def _svc_for_merge(self, pg: MockPostgres) -> ConsolidationService:
+        from memoryweave.storage.tag_cache import TagCache
+        llm = MagicMock()
+        llm.complete_json = AsyncMock(return_value={})
+        cache = MagicMock(spec=TagCache)
+        cache.invalidate = MagicMock()
+        return ConsolidationService(
+            postgres=pg,  # type: ignore[arg-type]
+            llm=llm,
+            tag_cache=cache,
+            settings=_settings(),
+        )
+
+    @pytest.mark.asyncio
+    async def test_leaf_to_leaf_same_parent(self) -> None:
+        pg = MockPostgres()
+        pg.merge_tag = AsyncMock(return_value=3)
+        pg.get_tag_children = AsyncMock(return_value=[])
+        pg.get_all_user_ids_with_tag = AsyncMock(return_value=[])
+
+        nodes = {
+            "food": _tag_node("food"),
+            "food.pizza": _tag_node("food.pizza", parent="food"),
+            "food.pizza-type": _tag_node("food.pizza-type", parent="food"),
+        }
+        svc = self._svc_for_merge(pg)
+        moved = await svc._merge_with_rules(nodes, source="food.pizza-type", target="food.pizza")
+
+        assert moved == 3
+        pg.merge_tag.assert_called_once_with("food.pizza-type", "food.pizza")
+
+    @pytest.mark.asyncio
+    async def test_leaf_to_leaf_different_parents(self) -> None:
+        pg = MockPostgres()
+        pg.merge_tag = AsyncMock(return_value=2)
+        pg.get_tag_children = AsyncMock(return_value=[])
+        pg.get_all_user_ids_with_tag = AsyncMock(return_value=[])
+
+        nodes = {
+            "food": _tag_node("food"),
+            "drink": _tag_node("drink"),
+            "food.pizza": _tag_node("food.pizza", parent="food"),
+            "drink.soda": _tag_node("drink.soda", parent="drink"),
+        }
+        svc = self._svc_for_merge(pg)
+        moved = await svc._merge_with_rules(nodes, source="drink.soda", target="food.pizza")
+
+        assert moved == 2
+        pg.merge_tag.assert_called_once_with("drink.soda", "food.pizza")
+
+    @pytest.mark.asyncio
+    async def test_parent_to_child_collapse(self) -> None:
+        """Merging parent into its direct child — sibling children get reparented."""
+        pg = MockPostgres()
+        pg.merge_tag = AsyncMock(return_value=1)
+        pg.get_tag_children = AsyncMock(return_value=["food.pizza", "food.sushi"])
+        pg.reparent_tag = AsyncMock()
+        pg.get_all_user_ids_with_tag = AsyncMock(return_value=[])
+
+        nodes = {
+            "food": _tag_node("food"),
+            "food.pizza": _tag_node("food.pizza", parent="food"),
+            "food.sushi": _tag_node("food.sushi", parent="food"),
+        }
+        svc = self._svc_for_merge(pg)
+        moved = await svc._merge_with_rules(nodes, source="food", target="food.pizza")
+
+        assert moved == 1
+        pg.merge_tag.assert_called_once_with("food", "food.pizza")
+        # food.sushi should be reparented to food's parent (None)
+        pg.reparent_tag.assert_called_once_with("food.sushi", None)
+
+    @pytest.mark.asyncio
+    async def test_child_to_parent(self) -> None:
+        """Merging child into its direct parent — grandchildren reparented."""
+        pg = MockPostgres()
+        pg.merge_tag = AsyncMock(return_value=4)
+        pg.get_tag_children = AsyncMock(return_value=["food.pizza.neapolitan"])
+        pg.reparent_tag = AsyncMock()
+        pg.get_all_user_ids_with_tag = AsyncMock(return_value=[])
+
+        nodes = {
+            "food": _tag_node("food"),
+            "food.pizza": _tag_node("food.pizza", parent="food"),
+            "food.pizza.neapolitan": _tag_node("food.pizza.neapolitan", parent="food.pizza"),
+        }
+        svc = self._svc_for_merge(pg)
+        moved = await svc._merge_with_rules(
+            nodes, source="food.pizza", target="food"
+        )
+
+        assert moved == 4
+        pg.merge_tag.assert_called_once_with("food.pizza", "food")
+        pg.reparent_tag.assert_called_once_with("food.pizza.neapolitan", "food")
+
+    @pytest.mark.asyncio
+    async def test_fallback_flat_merge_when_node_missing(self) -> None:
+        """If source node not in cache, falls back to flat merge."""
+        pg = MockPostgres()
+        pg.merge_tag = AsyncMock(return_value=5)
+        pg.get_all_user_ids_with_tag = AsyncMock(return_value=[])
+
+        nodes: dict[str, TagNode] = {}  # empty — nodes not found
+        svc = self._svc_for_merge(pg)
+        moved = await svc._merge_with_rules(nodes, source="unknown.a", target="unknown.b")
+
+        assert moved == 5
+        pg.merge_tag.assert_called_once_with("unknown.a", "unknown.b")

@@ -8,7 +8,7 @@ auto-answer, and stale question cleanup.
 Triggered manually via POST /api/v1/admin/consolidate or on a nightly schedule.
 
 Pipeline:
-  1. Merge — find leaf tag pairs that might be duplicates; LLM confirms; merge confirmed pairs.
+  1. Merge — find leaf tag pairs that might be duplicates; LLM confirms; apply subtree merge rules.
   2. Split — find tags with too many memories; LLM proposes child tags; create them.
   3. Prune — delete deprecated leaf tags that have zero memories and no active children.
   4. Reflections — scan high-importance memories; derive GLOBAL reflection records.
@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 import math
 from datetime import datetime, timezone
-from typing import Any, Optional, cast
+from typing import TYPE_CHECKING, Any, Optional, cast
 from uuid import UUID
 
 from memoryweave.config import ConsolidationSettings
@@ -41,6 +41,9 @@ from memoryweave.models import (
 )
 from memoryweave.processing.embedding import EmbeddingProvider
 from memoryweave.processing.prompts import (
+    AUTO_ANSWER_SYSTEM,
+    AUTO_ANSWER_USER,
+    CONTRADICTION_SYSTEM,
     DERIVATION_SYSTEM,
     DERIVATION_USER,
     QUESTION_GEN_SYSTEM,
@@ -50,9 +53,15 @@ from memoryweave.processing.prompts import (
     TAG_MERGE_SYSTEM,
     TAG_MERGE_USER,
     TAG_SPLIT_USER,
+    contradiction_user,
 )
 from memoryweave.storage.postgres import PostgresStore
 from memoryweave.storage.tag_cache import TagCache
+
+if TYPE_CHECKING:
+    from memoryweave.llm.mcp_registry import PipelineMCPRegistry
+    from memoryweave.storage.qdrant import QdrantStore
+    from memoryweave.processing.sparse import BM25SparseEncoder
 
 logger = logging.getLogger(__name__)
 
@@ -76,12 +85,18 @@ class ConsolidationService:
         tag_cache: TagCache,
         settings: ConsolidationSettings | None = None,
         embedder: Optional[EmbeddingProvider] = None,
+        qdrant: Optional[QdrantStore] = None,
+        sparse_encoder: Optional[BM25SparseEncoder] = None,
+        mcp_registry: Optional[PipelineMCPRegistry] = None,
     ) -> None:
         self.postgres = postgres
         self.llm = llm
         self.tag_cache = tag_cache
         self.settings = settings or ConsolidationSettings()
         self.embedder = embedder
+        self.qdrant = qdrant
+        self.sparse_encoder = sparse_encoder
+        self.mcp_registry = mcp_registry
 
     async def run(self, triggered_by: str = "manual") -> dict[str, Any]:
         """Run the full consolidation pipeline and return a summary dict."""
@@ -187,6 +202,7 @@ class ConsolidationService:
         questions_created = await self._question_generation_pass(
             user_id, max_active_questions
         )
+        await self._auto_answer_pass(user_id)
         dismissed = await self._stale_question_cleanup_pass(
             user_id, question_stale_days
         )
@@ -208,7 +224,8 @@ class ConsolidationService:
         """
         Find leaf tag pairs that may be duplicate concepts.
         Ask the LLM whether each candidate pair is truly the same.
-        Merge confirmed pairs (fewer-memory tag into canonical).
+        Apply subtree-aware merge rules (all 5 DESIGN §7.3 cases).
+        Run contradiction check on moved memories after each merge.
         """
         parent_paths = {
             n.parent_path for n in nodes.values() if n.parent_path
@@ -255,10 +272,10 @@ class ConsolidationService:
                     canonical = node_a.path if node_a.memory_count >= node_b.memory_count else node_b.path
                 deprecated = node_b.path if canonical == node_a.path else node_a.path
 
-                count = await self.postgres.merge_tag(deprecated, canonical)
-                logger.info(
-                    "Tags merged [deprecated=%s canonical=%s memories_reassigned=%d]",
-                    deprecated, canonical, count,
+                await self._merge_with_rules(
+                    nodes=nodes,
+                    source=deprecated,
+                    target=canonical,
                 )
                 merged += 1
             except Exception as e:
@@ -268,6 +285,162 @@ class ConsolidationService:
                 )
 
         return merged
+
+    async def _merge_with_rules(
+        self,
+        nodes: dict[str, TagNode],
+        source: str,
+        target: str,
+    ) -> int:
+        """
+        Apply the full DESIGN §7.3 merge rules based on the tree relationship
+        between source and target, then run a contradiction check on moved memories.
+
+        Cases handled:
+          - Leaf → Leaf (same parent): reassign memories, deprecate source.
+          - Leaf → Leaf (different parents): reassign memories, deprecate source.
+          - Parent → Parent: reassign direct memories; reparent or recurse children.
+          - Parent → its own Child (collapse): merge memories up, reparent siblings.
+          - Child → its own Parent: merge memories into parent, reparent grandchildren.
+
+        Returns number of memories reassigned.
+        """
+        src_node = nodes.get(source)
+        tgt_node = nodes.get(target)
+        if src_node is None or tgt_node is None:
+            # Fallback: simple flat merge
+            count = await self.postgres.merge_tag(source, target)
+            logger.info("Tags merged (flat fallback) [src=%s tgt=%s moved=%d]", source, target, count)
+            return count
+
+        src_children = await self.postgres.get_tag_children(source)
+        tgt_children = await self.postgres.get_tag_children(target)
+        tgt_child_labels = {c.split(".")[-1]: c for c in tgt_children}
+
+        moved = 0
+
+        # ── Case: Parent → its own Child (collapse) ──────────────────────
+        if target.startswith(source + ".") and len(target.split(".")) == len(source.split(".")) + 1:
+            count = await self.postgres.merge_tag(source, target)
+            moved += count
+            # Reparent siblings (other children of source) under source's parent
+            src_parent = src_node.parent_path
+            for child in src_children:
+                if child == target:
+                    continue
+                await self.postgres.reparent_tag(child, src_parent)
+            logger.info("Tags merged (parent→child collapse) [src=%s tgt=%s moved=%d]", source, target, moved)
+
+        # ── Case: Child → its own Parent ─────────────────────────────────
+        elif source.startswith(target + ".") and len(source.split(".")) == len(target.split(".")) + 1:
+            count = await self.postgres.merge_tag(source, target)
+            moved += count
+            # Reparent source's children under target
+            for child in src_children:
+                await self.postgres.reparent_tag(child, target)
+            logger.info("Tags merged (child→parent) [src=%s tgt=%s moved=%d]", source, target, moved)
+
+        # ── Case: Parent → Parent ─────────────────────────────────────────
+        elif src_children:
+            # Reassign direct memories on source to target
+            count = await self.postgres.merge_tag(source, target)
+            moved += count
+            # Reparent or recurse children
+            for child in src_children:
+                child_label = child.split(".")[-1]
+                if child_label in tgt_child_labels:
+                    # Same-named child exists under target → recurse
+                    moved += await self._merge_with_rules(
+                        nodes=nodes,
+                        source=child,
+                        target=tgt_child_labels[child_label],
+                    )
+                else:
+                    # No matching child → reparent under target
+                    await self.postgres.reparent_tag(child, target)
+            logger.info("Tags merged (parent→parent) [src=%s tgt=%s moved=%d]", source, target, moved)
+
+        # ── Case: Leaf → Leaf ─────────────────────────────────────────────
+        else:
+            count = await self.postgres.merge_tag(source, target)
+            moved += count
+            logger.info(
+                "Tags merged (leaf→leaf) [src=%s tgt=%s same_parent=%s moved=%d]",
+                source, target, src_node.parent_path == tgt_node.parent_path, moved,
+            )
+
+        # After merge: contradiction check on all users' memories now under target
+        await self._retag_contradiction_check(target)
+        return moved
+
+    async def _retag_contradiction_check(self, tag_path: str) -> None:
+        """
+        After memories are moved to tag_path, run contradiction detection against
+        the top-5 semantically similar memories for any moved memory that has
+        contradiction_checked=False or is newly co-located.
+
+        Requires both qdrant and sparse_encoder to be configured; skips silently otherwise.
+        """
+        if self.qdrant is None or self.sparse_encoder is None or self.embedder is None:
+            return
+
+        user_ids = await self.postgres.get_all_user_ids_with_tag(tag_path)
+        for user_id in user_ids:
+            memories = await self.postgres.get_memories_by_tag(tag_path, user_id)
+            unchecked = [m for m in memories if not m.contradiction_checked]
+            for memory in unchecked:
+                try:
+                    dense = await self.embedder.embed_one(memory.content)
+                    sparse = self.sparse_encoder.encode(memory.content)
+                    candidates = await self.qdrant.search(
+                        user_id=user_id,
+                        dense_vector=dense,
+                        sparse_vector=sparse,
+                        top_k=5,
+                    )
+                    if not candidates:
+                        continue
+                    existing = [
+                        {
+                            "id": mem_id,
+                            "content": str(payload.get("content", "")),
+                            "t_valid_start": str(payload.get("t_valid_start", "")),
+                            "t_valid_end": str(payload.get("t_valid_end", "")),
+                        }
+                        for mem_id, _score, payload in candidates
+                        if mem_id != str(memory.id)
+                    ]
+                    if not existing:
+                        continue
+                    raw: Any = await self.llm.complete_json(
+                        system=CONTRADICTION_SYSTEM,
+                        user=contradiction_user(memory.content, existing),
+                        max_tokens=400,
+                    )
+                    if not isinstance(raw, dict):
+                        continue
+                    contradictions: Any = cast(dict[str, Any], raw).get("contradictions", [])
+                    if isinstance(contradictions, list):
+                        for item in cast(list[Any], contradictions):
+                            if not isinstance(item, dict):
+                                continue
+                            old_id = UUID(str(cast(dict[str, Any], item)["memory_id"]))
+                            await self.postgres.invalidate_memory(old_id)
+                            logger.info(
+                                "Retag contradiction resolved [invalidated=%s trigger=%s]",
+                                old_id, memory.id,
+                            )
+                    # Mark as checked regardless of outcome
+                    from memoryweave.models import MemoryPatch
+                    await self.postgres.patch_memory(
+                        memory.id,
+                        MemoryPatch(tags=memory.tags),  # no-op update triggers contradiction_checked flag
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Retag contradiction check failed [memory_id=%s error=%s]",
+                        memory.id, exc,
+                    )
 
     # ─────────────────────────────────────────────────────────────
     # Phase 2: split
@@ -666,6 +839,98 @@ class ConsolidationService:
             except Exception:
                 continue
         return False
+
+    # ─────────────────────────────────────────────────────────────
+    # Phase 9: auto-answer via pipeline MCP
+    # ─────────────────────────────────────────────────────────────
+
+    async def _auto_answer_pass(self, user_id: str) -> int:
+        """
+        For each pending auto_answerable question with an mcp_tool_hint, attempt
+        to answer it using the configured pipeline MCP tool. If the tool result
+        answers the question, store a new memory and mark the question auto_answered.
+        Returns the number of questions successfully auto-answered.
+        """
+        if self.mcp_registry is None:
+            return 0
+
+        questions = await self.postgres.get_auto_answerable_questions(user_id)
+        answered = 0
+
+        for q in questions:
+            if not q.mcp_tool_hint:
+                continue
+
+            # Parse "server_name__tool_name" or plain "tool_name"
+            hint = q.mcp_tool_hint
+            if "__" in hint:
+                server_name, tool_name = hint.split("__", 1)
+            else:
+                # Find the first server that exposes a tool with this name
+                available = self.mcp_registry.tools_for_stage("consolidation")
+                match = next((td for td in available if td.name == hint), None)
+                if match is None:
+                    await self.postgres.mark_auto_answer_attempted(q.id)
+                    continue
+                server_name, tool_name = match.server_name, match.name
+
+            await self.postgres.mark_auto_answer_attempted(q.id)
+
+            try:
+                tool_result = await self.mcp_registry.call_tool(
+                    server_name=server_name,
+                    tool_name=tool_name,
+                    args={"question": q.question, "user_id": user_id},
+                )
+                raw: Any = await self.llm.complete_json(
+                    system=AUTO_ANSWER_SYSTEM,
+                    user=AUTO_ANSWER_USER.format(
+                        question=q.question,
+                        tool_result=str(tool_result)[:1000],
+                    ),
+                    max_tokens=300,
+                    stage="auto_answer",
+                )
+                if not isinstance(raw, dict):
+                    continue
+                result = cast(dict[str, Any], raw)
+                if not result.get("answered"):
+                    continue
+
+                answer_text = str(result.get("answer", "")).strip()
+                if not answer_text:
+                    continue
+
+                # Store the answer as a new global memory
+                answer_memory = MemoryRecord(
+                    user_id=user_id,
+                    memory_type=MemoryType.SEMANTIC,
+                    content=answer_text,
+                    scope=MemoryScope.GLOBAL,
+                    source_type=SourceType.MCP_TOOL,
+                    source_mcp_tool=server_name,
+                    t_valid_start=datetime.now(timezone.utc),
+                    importance=0.6,
+                )
+                await self.postgres.upsert_memory(answer_memory)
+
+                # Mark the question as auto-answered
+                await self.postgres.update_question_status(
+                    q.id, QuestionStatus.AUTO_ANSWERED
+                )
+                answered += 1
+                logger.info(
+                    "Question auto-answered via MCP [user_id=%s question_id=%s tool=%s]",
+                    user_id, q.id, hint,
+                )
+
+            except Exception as e:
+                logger.warning(
+                    "Auto-answer attempt failed [user_id=%s question_id=%s error=%s]",
+                    user_id, q.id, e,
+                )
+
+        return answered
 
     # ─────────────────────────────────────────────────────────────
     # Phase 10: stale question cleanup

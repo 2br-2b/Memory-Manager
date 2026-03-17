@@ -288,3 +288,36 @@ Return:
     }}
   ]
 }}"""
+
+
+# ─────────────────────────────────────────────────────────────
+# Stage 4.5 — Question-answer detection
+# ─────────────────────────────────────────────────────────────
+
+QUESTION_ANSWER_SYSTEM = """You are checking whether a statement answers a pending clarification question.
+Return JSON only."""
+
+QUESTION_ANSWER_USER = """Does the following statement answer or partially answer this question?
+
+Question: {question}
+Statement: {statement}
+
+If YES or PARTIAL, extract the answer as a concise self-contained sentence.
+Return: {{"match": "YES"|"PARTIAL"|"NO", "answer": "extracted answer or null"}}"""
+
+
+# ─────────────────────────────────────────────────────────────
+# Auto-answer via pipeline MCP
+# ─────────────────────────────────────────────────────────────
+
+AUTO_ANSWER_SYSTEM = """You are trying to answer a clarification question using information from an external tool.
+Return JSON only."""
+
+AUTO_ANSWER_USER = """Use the tool result below to answer this question about the user.
+
+Question: {question}
+Tool result: {tool_result}
+
+If the tool result answers the question, extract a concise factual answer.
+Return: {{"answered": true, "answer": "concise factual statement"}}
+Or: {{"answered": false}}"""

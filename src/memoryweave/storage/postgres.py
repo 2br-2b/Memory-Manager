@@ -566,6 +566,42 @@ class PostgresStore:
             await self._update_tag_memory_counts(conn)
         return count
 
+    async def get_tag_children(self, path: str) -> list[str]:
+        """Return direct child paths of a tag node."""
+        async with self.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT path FROM tag_nodes WHERE parent_path=$1 AND is_deprecated=FALSE",
+                path,
+            )
+        return [r["path"] for r in rows]
+
+    async def reparent_tag(self, path: str, new_parent: Optional[str]) -> None:
+        """Update a tag node's parent_path and recompute its depth."""
+        new_depth = (new_parent.count(".") + 1) if new_parent else 0
+        async with self.acquire() as conn:
+            await conn.execute(
+                "UPDATE tag_nodes SET parent_path=$1, depth=$2, updated_at=NOW() WHERE path=$3",
+                new_parent, new_depth, path,
+            )
+
+    async def get_memories_by_tag(self, tag_path: str, user_id: str) -> list[MemoryRecord]:
+        """Return all valid memories carrying the given tag for the given user."""
+        async with self.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT * FROM memory_records WHERE user_id=$1 AND $2=ANY(tags) AND is_valid=TRUE",
+                user_id, tag_path,
+            )
+        return [_row_to_memory(r) for r in rows]
+
+    async def get_all_user_ids_with_tag(self, tag_path: str) -> list[str]:
+        """Return distinct user IDs that have at least one memory carrying the given tag."""
+        async with self.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT DISTINCT user_id FROM memory_records WHERE $1=ANY(tags) AND is_valid=TRUE",
+                tag_path,
+            )
+        return [r["user_id"] for r in rows]
+
     async def _update_tag_memory_counts(self, conn: asyncpg.pool.PoolConnectionProxy) -> None:
         await conn.execute(
             """
@@ -736,6 +772,34 @@ class PostgresStore:
                 question_id, status.value, answer,
             )
         return _row_to_question(row) if row else None
+
+    async def get_auto_answerable_questions(self, user_id: str) -> list[ClarificationQuestion]:
+        """Return pending auto-answerable questions that haven't been attempted yet."""
+        async with self.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT * FROM clarification_questions
+                WHERE user_id=$1
+                  AND status='pending'
+                  AND auto_answerable=TRUE
+                  AND auto_answer_attempted=FALSE
+                ORDER BY priority ASC, created_at ASC
+                """,
+                user_id,
+            )
+        return [_row_to_question(r) for r in rows]
+
+    async def mark_auto_answer_attempted(self, question_id: UUID) -> None:
+        """Record that an auto-answer attempt has been made (regardless of outcome)."""
+        async with self.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE clarification_questions
+                SET auto_answer_attempted=TRUE, auto_answer_attempted_at=NOW(), updated_at=NOW()
+                WHERE id=$1
+                """,
+                question_id,
+            )
 
     async def list_sessions(
         self,
