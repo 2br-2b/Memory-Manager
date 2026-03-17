@@ -220,3 +220,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# UI — node_modules and local npm cache
+ui/node_modules/
+ui/.npm-cache/
+ui/dist/

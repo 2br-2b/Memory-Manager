@@ -12,7 +12,7 @@ MemoryWeave is a self-contained long-term memory service for LLM agents. It is b
 
 - **Stage 1 + 1b (complete):** Core storage + ingestion pipeline + retrieval + data model hardening (enums, users table, clarification questions, bi-temporal schema, protected tag subtrees, coreference context) + minimal FastAPI test interface
 - **Stage 2 (next):** MCP server — any MCP-compatible host (Claude, N8n, OpenClaw, Cursor) connects without per-service integration work
-- **Stage 3 (planned):** Full management UI — graph view, tag editor, memory browser
+- **Stage 3 (complete):** Full management UI — graph view, tag editor, memory browser, clarification questions panel; React + Vite + TypeScript SPA in `ui/`
 - **Stage 4 (planned):** Production hardening — Helm chart, HPA, consolidation CronJob, Prometheus
 
 The system stores memories in **Qdrant** (vector + sparse search) and **PostgreSQL** (relational metadata, tag ontology, episodic log, temporal records, job queue). There is no Redis dependency.

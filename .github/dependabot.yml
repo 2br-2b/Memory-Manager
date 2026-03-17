@@ -1,9 +1,21 @@
 version: 2
 updates:
+  # Python (uv / pip) — backend
   - package-ecosystem: "pip"
     directory: "/"
     schedule:
       interval: "weekly"
     groups:
       dev-dependencies:
+        dependency-type: "development"
+
+  # npm — frontend UI
+  - package-ecosystem: "npm"
+    directory: "/ui"
+    schedule:
+      interval: "weekly"
+    groups:
+      ui-dependencies:
+        dependency-type: "production"
+      ui-dev-dependencies:
         dependency-type: "development"

@@ -1,10 +1,11 @@
 {
-  "enabledMcpjsonServers": [
-    "memoryweave"
-  ],
   "permissions": {
     "allow": [
-      "Bash(uv run:*)"
+      "Bash(uv run:*)",
+      "Bash(npm audit:*)"
     ]
-  }
+  },
+  "enabledMcpjsonServers": [
+    "memoryweave"
+  ]
 }

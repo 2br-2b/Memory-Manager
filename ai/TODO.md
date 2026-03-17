@@ -1,6 +1,6 @@
 # MemoryWeave TODO
 
-Current status: **Stage 4.5 complete**. Core REST API, retrieval pipeline, storage, job queue, LLM ingestion pipeline, tag consolidation, MCP server (14 tools), pipeline MCP tool plugins (Stage 2c), full consolidation improvements (Stage 3), tag merge subtree rules, contradiction check during retag, question-answer detection in ingestion (Stage 4.5), and auto-answer via pipeline MCP are all production-ready. Remaining work is UI and ops hardening (Stages 4–5).
+Current status: **Stage 5 in progress**. Core REST API, retrieval pipeline, storage, job queue, LLM ingestion pipeline, tag consolidation, MCP server (14 tools), pipeline MCP tool plugins (Stage 2c), full consolidation improvements (Stage 3), tag merge subtree rules, contradiction check during retag, question-answer detection in ingestion (Stage 4.5), auto-answer via pipeline MCP, and full management UI (Stage 4) are all production-ready. Remaining work is ops hardening (Stage 5).
 
 ---
 
@@ -107,15 +107,15 @@ Allows the pipeline LLM to call external MCP tools during its own AI procedures 
 
 ---
 
-## Stage 4 — UI
+## Stage 4 — UI (COMPLETE)
 
-Directory `ui/` does not exist yet.
+React + Vite + TypeScript UI in `ui/`. Connects to the MemoryWeave REST API via `VITE_API_BASE` env var (default `http://localhost:8005`).
 
-- [ ] Memory browser (list, search, filter by tag/date/scope/category)
-- [ ] Tag editor (tree view, merge, rename)
-- [ ] Graph view (memory relationship visualization)
-- [ ] Clarification questions panel (list pending questions, answer or dismiss)
-- [ ] Connect to REST API
+- [x] Memory browser (list, search, filter by tag/date/scope/category)
+- [x] Tag editor (tree view, merge, rename)
+- [x] Graph view (memory relationship visualization)
+- [x] Clarification questions panel (list pending questions, answer or dismiss)
+- [x] Connect to REST API
 
 ---
 
