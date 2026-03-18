@@ -161,6 +161,18 @@ class PipelineMCPServerConfig(BaseModel):
     available_in_stages: list[str] = Field(default_factory=list)
 
 
+class MCPSettings(BaseSettings):
+    """Settings for the MCP server process itself.
+
+    PERSISTAG_MCP__API_KEY: a DB-stored pt- key whose bound user_id is used for all
+    tool calls. Required when PERSISTAG_AUTH__MODE != none. The key must exist in the
+    api_keys table and not be revoked.
+    """
+    model_config = SettingsConfigDict(env_prefix="PERSISTAG_MCP__")
+
+    api_key: Optional[str] = None
+
+
 class PipelineMCPSettings(BaseSettings):
     """
     MCP tool plugins that the pipeline LLM can call during its own AI procedures.
@@ -240,6 +252,7 @@ class Settings(BaseSettings):
     tags: TagSettings = Field(default_factory=TagSettings)
     consolidation: ConsolidationSettings = Field(default_factory=ConsolidationSettings)
     auth: AuthSettings = Field(default_factory=AuthSettings)
+    mcp: MCPSettings = Field(default_factory=MCPSettings)
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
 
 

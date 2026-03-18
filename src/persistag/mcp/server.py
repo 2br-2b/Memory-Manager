@@ -61,6 +61,7 @@ class AppContext:
     sparse_encoder: BM25SparseEncoder
     ingestion_service: IngestionService
     retrieval_service: RetrievalService
+    bound_user_id: Optional[str]  # resolved from PERSISTAG_MCP__API_KEY at startup
 
 
 _ctx: Optional[AppContext] = None
@@ -133,6 +134,17 @@ async def _get_ctx() -> AppContext:
         ctx.sparse_encoder = sparse_encoder
         ctx.ingestion_service = ingestion_service
         ctx.retrieval_service = retrieval_service
+        # Resolve bound user from the MCP API key (if configured)
+        bound_user_id: Optional[str] = None
+        if settings.mcp.api_key:
+            from persistag.auth import hash_key
+            record = await postgres.validate_api_key(hash_key(settings.mcp.api_key))
+            if record is None:
+                raise RuntimeError(
+                    "PERSISTAG_MCP__API_KEY is set but does not match any active key in the database."
+                )
+            bound_user_id = record.user_id
+        ctx.bound_user_id = bound_user_id
         _ctx = ctx
         logger.info("PersisTag MCP server ready")
         return _ctx
@@ -481,7 +493,6 @@ _TOOL_SCHEMAS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "user_id": {"type": "string"},
                 "session_id": {"type": "string"},
                 "role": {"type": "string", "enum": ["user", "assistant", "system"]},
                 "content": {"type": "string"},
@@ -489,7 +500,7 @@ _TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "source_type": {"type": "string"},
                 "source_mcp_tool": {"type": "string"},
             },
-            "required": ["user_id", "session_id", "role", "content"],
+            "required": ["session_id", "role", "content"],
         },
     },
     {
@@ -501,7 +512,6 @@ _TOOL_SCHEMAS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "user_id": {"type": "string"},
                 "query": {"type": "string"},
                 "top_k": {"type": "integer"},
                 "tags": {"type": "array", "items": {"type": "string"}},
@@ -509,7 +519,7 @@ _TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "system_context": {"type": "string"},
                 "include_invalid": {"type": "boolean"},
             },
-            "required": ["user_id", "query"],
+            "required": ["query"],
         },
     },
     {
@@ -521,7 +531,6 @@ _TOOL_SCHEMAS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "user_id": {"type": "string"},
                 "content": {"type": "string"},
                 "importance": {"type": "number"},
                 "is_opinion": {"type": "boolean"},
@@ -530,7 +539,7 @@ _TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "source_type": {"type": "string"},
                 "source_mcp_tool": {"type": "string"},
             },
-            "required": ["user_id", "content"],
+            "required": ["content"],
         },
     },
     {
@@ -542,12 +551,11 @@ _TOOL_SCHEMAS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "user_id": {"type": "string"},
                 "session_id": {"type": "string"},
                 "system_context": {"type": "string"},
                 "max_tokens": {"type": "integer"},
             },
-            "required": ["user_id"],
+            "required": [],
         },
     },
     {
@@ -592,10 +600,9 @@ _TOOL_SCHEMAS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "user_id": {"type": "string"},
                 "limit": {"type": "integer"},
             },
-            "required": ["user_id"],
+            "required": [],
         },
     },
     {
@@ -607,14 +614,13 @@ _TOOL_SCHEMAS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "user_id": {"type": "string"},
                 "query": {"type": "string"},
                 "session_id": {"type": "string"},
                 "date_from": {"type": "string"},
                 "date_to": {"type": "string"},
                 "top_k": {"type": "integer"},
             },
-            "required": ["user_id", "query"],
+            "required": ["query"],
         },
     },
     {
@@ -741,9 +747,17 @@ async def dispatch(tool_name: str, args: dict[str, Any], ctx: AppContext) -> Any
 # MCP tool decorators (thin wrappers around tool_* functions)
 # ─────────────────────────────────────────────────────────────
 
+def _resolve_user_id(ctx: AppContext) -> str:
+    """Return the bound user_id from the MCP API key."""
+    if ctx.bound_user_id is None:
+        raise ValueError(
+            "PERSISTAG_MCP__API_KEY is not configured. "
+            "Set it to a DB-issued pt- key so the MCP server knows which user to act as."
+        )
+    return ctx.bound_user_id
+
 @mcp.tool()
 async def remember_turn(
-    user_id: str,
     session_id: str,
     role: TurnRole,
     content: str,
@@ -763,7 +777,7 @@ async def remember_turn(
     ctx = await _get_ctx()
     return await tool_remember_turn(
         {
-            "user_id": user_id, "session_id": session_id, "role": role,
+            "user_id": _resolve_user_id(ctx), "session_id": session_id, "role": role,
             "content": content, "turn_index": turn_index,
             "source_type": source_type, "source_mcp_tool": source_mcp_tool,
         },
@@ -773,7 +787,6 @@ async def remember_turn(
 
 @mcp.tool()
 async def memory_retrieve(
-    user_id: str,
     query: str,
     top_k: int = 10,
     tags: Optional[list[str]] = None,
@@ -793,7 +806,7 @@ async def memory_retrieve(
     ctx = await _get_ctx()
     return await tool_memory_retrieve(
         {
-            "user_id": user_id, "query": query, "top_k": top_k,
+            "user_id": _resolve_user_id(ctx), "query": query, "top_k": top_k,
             "tags": tags, "session_id": session_id,
             "system_context": system_context, "include_invalid": include_invalid,
         },
@@ -803,7 +816,6 @@ async def memory_retrieve(
 
 @mcp.tool()
 async def memory_store(
-    user_id: str,
     content: str,
     importance: float = 0.5,
     is_opinion: bool = False,
@@ -825,7 +837,7 @@ async def memory_store(
     ctx = await _get_ctx()
     return await tool_memory_store(
         {
-            "user_id": user_id, "content": content, "importance": importance,
+            "user_id": _resolve_user_id(ctx), "content": content, "importance": importance,
             "is_opinion": is_opinion, "pinned": pinned, "session_id": session_id,
             "source_type": source_type, "source_mcp_tool": source_mcp_tool,
         },
@@ -835,7 +847,6 @@ async def memory_store(
 
 @mcp.tool()
 async def memory_context(
-    user_id: str,
     session_id: Optional[str] = None,
     system_context: Optional[str] = None,
     max_tokens: int = 1500,
@@ -848,7 +859,7 @@ async def memory_context(
     """
     ctx = await _get_ctx()
     return await tool_memory_context(
-        {"user_id": user_id, "session_id": session_id, "system_context": system_context, "max_tokens": max_tokens},
+        {"user_id": _resolve_user_id(ctx), "session_id": session_id, "system_context": system_context, "max_tokens": max_tokens},
         ctx,
     )
 
@@ -885,7 +896,7 @@ async def memory_unpin(memory_id: str) -> str:
 
 
 @mcp.tool()
-async def memory_get_questions(user_id: str, limit: int = 5) -> str:
+async def memory_get_questions(limit: int = 5) -> str:
     """Get clarification questions the memory system needs answered.
 
     These are ambiguities or gaps the system detected and could not resolve automatically.
@@ -893,12 +904,11 @@ async def memory_get_questions(user_id: str, limit: int = 5) -> str:
     After the user answers, call remember_turn with their answer.
     """
     ctx = await _get_ctx()
-    return await tool_memory_get_questions({"user_id": user_id, "limit": limit}, ctx)
+    return await tool_memory_get_questions({"user_id": _resolve_user_id(ctx), "limit": limit}, ctx)
 
 
 @mcp.tool()
 async def conversation_search(
-    user_id: str,
     query: str,
     session_id: Optional[str] = None,
     date_from: Optional[str] = None,
@@ -916,7 +926,7 @@ async def conversation_search(
     ctx = await _get_ctx()
     return await tool_conversation_search(
         {
-            "user_id": user_id, "query": query, "session_id": session_id,
+            "user_id": _resolve_user_id(ctx), "query": query, "session_id": session_id,
             "date_from": date_from, "date_to": date_to, "top_k": top_k,
         },
         ctx,

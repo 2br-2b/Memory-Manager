@@ -147,6 +147,7 @@ VALUES
     ('source.document', 'document', 'source', 'From an uploaded or linked document', 1),
     ('source.system', 'system', 'source', 'System-generated (pipeline, migration, etc.)', 1),
     ('source.mcp', 'mcp', 'source', 'From an MCP tool call (generic)', 1),
+    ('context', 'context', NULL, 'Context tags', 0),
     ('context.system', 'system', 'context', 'Which AI system/app the user was in', 1),
     ('context.system.claude-code', 'claude-code', 'context.system', 'Claude Code CLI', 2),
     ('context.system.claude-desktop', 'claude-desktop', 'context.system', 'Claude Desktop app', 2),
@@ -163,7 +164,7 @@ def downgrade() -> None:
 DELETE FROM tag_closure WHERE ancestor_path IN (
     SELECT path FROM tag_nodes WHERE path LIKE 'source%' OR path LIKE 'context.system%'
 );
-DELETE FROM tag_nodes WHERE path LIKE 'source%' OR path LIKE 'context.system%';
+DELETE FROM tag_nodes WHERE path LIKE 'source%' OR path LIKE 'context%';
 
 -- Reverse classification columns
 ALTER TABLE memory_records
