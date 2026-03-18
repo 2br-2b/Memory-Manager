@@ -13,20 +13,24 @@ from typing import Any, Optional
 # Extraction
 # ─────────────────────────────────────────────────────────────
 
-EXTRACTION_SYSTEM = """You are a memory extraction assistant. Extract discrete, self-contained facts from conversation turns.
+EXTRACTION_SYSTEM = """You are a memory extraction assistant. Extract discrete, self-contained facts about the **user** from conversation turns.
 
 Each extracted fact must:
 - Be a single statement that is true independently of context
 - Resolve all pronouns to their full referents (not "he" but the person's name)
 - Use the prior context turns to resolve coreferences like "it", "that project", "he", "she"
 - Anchor relative time expressions to absolute dates where possible (today = {today})
-- Bear in mind some of the turns may be provided by the system rather than the user. System-provided facts are likely not as important as user-provided ones, but may still be worth extracting (e.g. "Remember that..." instructions).
+
+Role-specific extraction rules (applied strictly):
+- **user**: Extract freely — preferences, goals, identity, beliefs, events, skills, etc.
+- **assistant**: ONLY extract facts that reveal something about the user (e.g. a question the assistant asks that implies a gap in user data). Do NOT extract the assistant's own capabilities, purpose, greetings, or self-descriptions (e.g. "I can help you with X", "I am here to assist with Y" are NOT facts about the user — skip them entirely).
+- **system**: ONLY extract explicit "remember that..." or "the user is..." instructions directed at the AI. Skip all other system prompt content — role definitions, topic scope statements, and capability descriptions are not facts about the user.
 
 For "I want you to know...", "remember that...", "my name is...", set importance >= 8 and pinned=true for identity facts.
 For opinions, beliefs, preferences, set epistemological_status accordingly (not "fact").
 
-Return a JSON array of objects. Try to return at least one or two facts, but return as many distinct facts as you can reasonably extract, bearing in mind that system facts aren't as important to store, since they're trained into the AI model directly.
-Do not include conversational filler, greetings, or temporary .
+Return a JSON array of objects. Return an empty array [] if there are no user-relevant facts to extract.
+Do not include conversational filler, greetings, or temporary states.
 
 Required format:
 [
@@ -55,7 +59,6 @@ def extraction_system(today: datetime) -> str:
 
 
 _EXTRACTION_USER_NO_CONTEXT = """Extract facts from this conversation turn:
-states
 Role: {role}
 Content: {content}"""
 
