@@ -317,6 +317,19 @@ def _get_user_id(http_request: Request) -> str:
     )
 
 
+def _resolve_requested_user_id(http_request: Request, requested_user_id: str | None) -> str:
+    """Resolve which user's data a request should operate on.
+
+    Admin-scoped callers may target any explicit user_id. User-scoped callers
+    are always restricted to their authenticated identity. In no-auth mode,
+    fall back to PERSISTAG_DEFAULT_USER_ID.
+    """
+    auth_scope: str = getattr(http_request.state, "auth_scope", "user")
+    if auth_scope == "admin" and requested_user_id:
+        return requested_user_id
+    return _get_user_id(http_request)
+
+
 # ─────────────────────────────────────────────────────────────
 # Health
 # ─────────────────────────────────────────────────────────────
@@ -433,6 +446,7 @@ async def retrieve(request: RetrieveRequest, http_request: Request):
 @app.get("/api/v1/memories", response_model=MemoryListResponse, tags=["memories"])
 async def list_memories(
     http_request: Request,
+    user_id: Optional[str] = Query(None),
     status: MemoryFilterStatus = Query(MemoryFilterStatus.VALID),
     memory_types: Optional[str] = Query(None, description="Comma-separated"),
     tags: Optional[str] = Query(None, description="Comma-separated"),
@@ -441,7 +455,7 @@ async def list_memories(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ):
-    user_id = _get_user_id(http_request)
+    user_id = _resolve_requested_user_id(http_request, user_id)
     types_list = memory_types.split(",") if memory_types else None
     tags_list = tags.split(",") if tags else None
 
