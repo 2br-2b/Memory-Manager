@@ -35,6 +35,8 @@ When the user answers questions, it should be ingested as:
 
 Similar to a normal conversation, but in reverse
 
+Questions should check if the question has already been asked and/or answered before it's saved. If the question has been asked, don't save it.
+
 ---
 
 In the consolidation run, the ai should check for duplicate facts. If duplicate facts exist, they should be merged.
@@ -44,6 +46,10 @@ In the consolidation run, the ai should check for duplicate facts. If duplicate 
 To speed up processing, queries should be parallelized wherever it's relevant. Feel free to split one background job into further jobs if relevant.
 
 The whole bot framework should be async when dealing with the AI model.
+
+---
+
+There should be a tasks pane, like in jellyfin. From here, you can see any automated tasks, when they last ran, when they're next scheduled, how often they run, and so on. This is for routine tasks like 
 
 ---
 
