@@ -519,15 +519,15 @@ class PostgresStore:
     async def delete_user_data(self, user_id: str) -> dict[str, Any]:
         async with self.acquire() as conn:
             memories = await conn.fetchval(
-                "SELECT COUNT(*) FROM (DELETE FROM memory_records WHERE user_id=$1 RETURNING id) d",
+                "WITH d AS (DELETE FROM memory_records WHERE user_id=$1 RETURNING id) SELECT COUNT(*) FROM d",
                 user_id,
             )
             episodes = await conn.fetchval(
-                "SELECT COUNT(*) FROM (DELETE FROM episodic_log WHERE user_id=$1 RETURNING id) d",
+                "WITH d AS (DELETE FROM episodic_log WHERE user_id=$1 RETURNING id) SELECT COUNT(*) FROM d",
                 user_id,
             )
             jobs = await conn.fetchval(
-                "SELECT COUNT(*) FROM (DELETE FROM ingestion_jobs WHERE user_id=$1 RETURNING id) d",
+                "WITH d AS (DELETE FROM ingestion_jobs WHERE user_id=$1 RETURNING id) SELECT COUNT(*) FROM d",
                 user_id,
             )
         return {"memories": memories, "episodic_entries": episodes, "jobs": jobs}
