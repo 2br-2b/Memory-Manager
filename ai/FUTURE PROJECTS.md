@@ -28,6 +28,13 @@ The questions tag should default to the pending page, not all.
 
 When a question is auto answered, the bot should generate an answer to the question and store it.
 
+When the user answers questions, it should be ingested as:
+
+1. System asks question
+2. User answers
+
+Similar to a normal conversation, but in reverse
+
 ---
 
 In the consolidation run, the ai should check for duplicate facts. If duplicate facts exist, they should be merged.
