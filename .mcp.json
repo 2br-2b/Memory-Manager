@@ -8,7 +8,7 @@
         "PERSISTAG_STORAGE__QDRANT__URL": "http://localhost:6333",
         "PERSISTAG_PIPELINE_LLM__MODEL": "ollama/llama3.1:8b",
         "PERSISTAG_EMBEDDING__BASE_URL": "http://localhost:11434/v1",
-        "PERSISTAG_MCP__API_KEY": ""
+        "PERSISTAG_MCP__API_KEY": "persistag-dev-key"
       }
     }
   }
