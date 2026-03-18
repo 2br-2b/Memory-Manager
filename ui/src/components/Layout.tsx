@@ -10,6 +10,7 @@ import {
   LogOut,
   Network,
   Play,
+  Settings,
 } from "lucide-react";
 import { NavLink, Outlet } from "react-router-dom";
 import { getConsolidationStatus, triggerConsolidation } from "../api/client";
@@ -22,6 +23,7 @@ const navItems = [
   { to: "/questions", label: "Questions", icon: HelpCircle },
   { to: "/api-keys", label: "API Keys", icon: Key },
   { to: "/docs", label: "API Docs", icon: BookOpen },
+  { to: "/settings", label: "Settings", icon: Settings },
 ];
 
 function formatRelative(iso: string | null): string {

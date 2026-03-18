@@ -135,6 +135,12 @@ export async function invalidateMemory(id: string): Promise<void> {
   await request(`/api/v1/memories/${id}`, { method: "DELETE" });
 }
 
+export async function deleteAllMemories(userId: string): Promise<{ deleted: boolean; memories: number; episodes: number }> {
+  const sp = new URLSearchParams({ user_id: userId });
+  const raw = await request(`/api/v1/memories?${sp.toString()}`, { method: "DELETE" });
+  return raw as { deleted: boolean; memories: number; episodes: number };
+}
+
 export async function pinMemory(id: string): Promise<MemoryRecord> {
   return parse(MemoryRecordSchema, await request(`/api/v1/memories/${id}/pin`, { method: "POST" }));
 }

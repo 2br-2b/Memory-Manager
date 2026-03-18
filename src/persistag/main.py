@@ -491,6 +491,21 @@ async def invalidate_memory(memory_id: str, http_request: Request):
     return {"invalidated": True}
 
 
+@app.delete("/api/v1/memories", tags=["memories"])
+async def delete_all_memories(user_id: str, http_request: Request):
+    """Hard-delete all memories for the given user_id.
+
+    Regular users may only delete their own data. Admins may pass any user_id.
+    """
+    auth_scope: str = getattr(http_request.state, "auth_scope", "user")
+    auth_user_id: str | None = getattr(http_request.state, "auth_user_id", None)
+    if auth_scope != "admin" and auth_user_id != user_id:
+        raise HTTPException(status_code=403, detail="Cannot delete another user's memories")
+    await state.qdrant.delete_collection(user_id)
+    result = await state.postgres.delete_user_data(user_id)
+    return {"deleted": True, **result}
+
+
 @app.post("/api/v1/memories/{memory_id}/pin", response_model=MemoryRecord, tags=["memories"])
 async def pin_memory(memory_id: str, http_request: Request):
     """Pin a memory so it bypasses decay and is always retrieved."""

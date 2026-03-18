@@ -12,6 +12,7 @@ import MemoryBrowser from "./pages/MemoryBrowser";
 import QuestionsPanel from "./pages/QuestionsPanel";
 import TagEditor from "./pages/TagEditor";
 import ApiKeys from "./pages/ApiKeys";
+import Settings from "./pages/Settings";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -112,6 +113,7 @@ function AppInner() {
               <Route path="graph" element={<GraphView />} />
               <Route path="questions" element={<QuestionsPanel />} />
               <Route path="api-keys" element={<ApiKeys />} />
+              <Route path="settings" element={<Settings />} />
               <Route
                 path="docs"
                 element={
