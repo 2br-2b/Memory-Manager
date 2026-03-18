@@ -700,8 +700,8 @@ export default function GraphView() {
       {!memoriesQuery.isLoading && memories.length === 0 && !memoriesQuery.error && (
         <div className="flex-1 flex items-center justify-center text-gray-600">
           <div className="text-center">
-            <p className="text-lg mb-1">No memories to display</p>
-            <p className="text-sm">Ingest some turns first</p>
+            <p className="text-lg mb-1">No memories to display 😢</p>
+            <p className="text-sm">Use PersisTag in your LLM conversations first!</p>
           </div>
         </div>
       )}
