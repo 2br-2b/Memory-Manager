@@ -68,3 +68,8 @@ en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/dow
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/memoryweave"]
+
+[dependency-groups]
+dev = [
+    "invoke~=2.2.1",
+]
