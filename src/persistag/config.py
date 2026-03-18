@@ -254,6 +254,7 @@ class Settings(BaseSettings):
     auth: AuthSettings = Field(default_factory=AuthSettings)
     mcp: MCPSettings = Field(default_factory=MCPSettings)
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
+    default_user_id: Optional[str] = None  # required when auth.mode=none (local dev)
 
 
 _settings: Optional[Settings] = None

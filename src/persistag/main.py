@@ -295,6 +295,29 @@ app.mount("/mcp", _mcp_asgi_app)
 
 
 # ─────────────────────────────────────────────────────────────
+# Auth helpers
+# ─────────────────────────────────────────────────────────────
+
+def _get_user_id(http_request: Request) -> str:
+    """Resolve the caller's user_id from auth state.
+
+    - api_key / proxy mode: returns the user_id bound to the key/header
+    - none mode (local dev): returns PERSISTAG_DEFAULT_USER_ID
+    Raises 401 if neither is available.
+    """
+    uid: str | None = getattr(http_request.state, "auth_user_id", None)
+    if uid:
+        return uid
+    default = state.settings.default_user_id
+    if default:
+        return default
+    raise HTTPException(
+        status_code=401,
+        detail="Cannot determine user identity. Set PERSISTAG_DEFAULT_USER_ID for no-auth mode.",
+    )
+
+
+# ─────────────────────────────────────────────────────────────
 # Health
 # ─────────────────────────────────────────────────────────────
 
@@ -356,7 +379,7 @@ async def ready():
 @app.post("/api/v1/ingest/turn", response_model=IngestTurnResponse, tags=["ingest"])
 async def ingest_turn(request: IngestTurnRequest, http_request: Request):
     """Log a conversation turn and queue it for memory extraction."""
-    require_own_user(http_request, request.user_id)
+    request.user_id = _get_user_id(http_request)
     ingestion_turns_total.labels(user_id=request.user_id).inc()
     job = await state.ingestion_service.enqueue_turn(request)
     return IngestTurnResponse(
@@ -387,7 +410,7 @@ async def get_job(job_id: str, http_request: Request):
 @app.post("/api/v1/retrieve", response_model=RetrieveResponse, tags=["retrieve"])
 async def retrieve(request: RetrieveRequest, http_request: Request):
     """Hybrid memory retrieval with optional reranking and MMR diversity."""
-    require_own_user(http_request, request.user_id)
+    request.user_id = _get_user_id(http_request)
     t0 = time.monotonic()
     result = await state.retrieval_service.retrieve(
         user_id=request.user_id,
@@ -410,7 +433,6 @@ async def retrieve(request: RetrieveRequest, http_request: Request):
 @app.get("/api/v1/memories", response_model=MemoryListResponse, tags=["memories"])
 async def list_memories(
     http_request: Request,
-    user_id: str = Query(...),
     status: MemoryFilterStatus = Query(MemoryFilterStatus.VALID),
     memory_types: Optional[str] = Query(None, description="Comma-separated"),
     tags: Optional[str] = Query(None, description="Comma-separated"),
@@ -419,7 +441,7 @@ async def list_memories(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ):
-    require_own_user(http_request, user_id)
+    user_id = _get_user_id(http_request)
     types_list = memory_types.split(",") if memory_types else None
     tags_list = tags.split(",") if tags else None
 
@@ -666,12 +688,11 @@ async def patch_question(question_id: str, patch: QuestionPatch, http_request: R
 @app.get("/api/v1/conversations", tags=["conversations"])
 async def list_conversations(
     http_request: Request,
-    user_id: str = Query(...),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ):
     """List conversation sessions for a user, ordered by most recent."""
-    require_own_user(http_request, user_id)
+    user_id = _get_user_id(http_request)
     import math
     sessions, total = await state.postgres.list_sessions(user_id, page, page_size)
     return {
@@ -686,7 +707,7 @@ async def list_conversations(
 @app.post("/api/v1/conversations/search", tags=["conversations"])
 async def search_conversations(request: ConversationSearchRequest, http_request: Request):
     """Full-text search over raw conversation history."""
-    require_own_user(http_request, request.user_id)
+    request.user_id = _get_user_id(http_request)
     turns = await state.postgres.search_conversations(
         user_id=request.user_id,
         query=request.query,
@@ -722,8 +743,11 @@ async def delete_user(user_id: str, http_request: Request):
 
 @app.post("/api/v1/admin/api-keys", response_model=ApiKeyCreateResponse, tags=["admin"])
 async def create_api_key(request: ApiKeyCreateRequest, http_request: Request):
-    """Generate a new API key bound to a user_id. The plaintext key is returned once."""
+    """Generate a new API key bound to an existing user. The plaintext key is returned once."""
     require_admin(http_request)
+    user = await state.postgres.get_user(request.user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail=f"User '{request.user_id}' not found")
     from persistag.auth import generate_api_key
     plaintext, key_hash = generate_api_key()
     key_prefix = plaintext[:10]

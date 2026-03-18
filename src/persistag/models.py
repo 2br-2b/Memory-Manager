@@ -292,7 +292,7 @@ class IngestionJob(BaseModel):
 # ─────────────────────────────────────────────────────────────
 
 class IngestTurnRequest(BaseModel):
-    user_id: str
+    user_id: str = ""  # set by the route handler from auth state; not accepted from callers
     session_id: str
     turn_index: Optional[int] = None   # auto-increments if omitted
     role: TurnRole
@@ -316,7 +316,7 @@ class RetrieveFilters(BaseModel):
 
 
 class RetrieveRequest(BaseModel):
-    user_id: str
+    user_id: str = ""  # set by the route handler from auth state; not accepted from callers
     query: str
     top_k: int = 10
     filters: Optional[RetrieveFilters] = None
@@ -379,7 +379,7 @@ class QuestionPatch(BaseModel):
 
 
 class ConversationSearchRequest(BaseModel):
-    user_id: str
+    user_id: str = ""  # set by the route handler from auth state; not accepted from callers
     query: str
     session_id: Optional[str] = None
     date_from: Optional[datetime] = None
