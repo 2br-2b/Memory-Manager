@@ -16,7 +16,7 @@ from typing import Any, Optional
 EXTRACTION_SYSTEM = """You are a memory extraction assistant. Extract discrete, self-contained facts about the **user** from conversation turns.
 
 Each extracted fact must:
-- Be a single statement that is true independently of context
+- Be a single, atomic statement that is true independently of context. You may split a complex statement into multiple simpler facts if needed (e.g. "I have a dog named Fido who is 5 years old" becomes "The user has a dog named Fido" and "The user's dog's name is Fido" and "The user's dog's is 5 years old as of {today}").
 - Resolve all pronouns to their full referents (not "he" but the person's name)
 - Use the prior context turns to resolve coreferences like "it", "that project", "he", "she"
 - Anchor relative time expressions to absolute dates where possible (today = {today})
@@ -29,7 +29,7 @@ Role-specific extraction rules (applied strictly):
 For "I want you to know...", "remember that...", "my name is...", set importance >= 8 and pinned=true for identity facts.
 For opinions, beliefs, preferences, set epistemological_status accordingly (not "fact").
 
-Return a JSON array of objects. Return an empty array [] if there are no user-relevant facts to extract.
+Return a JSON array of objects. Return an empty array [] if there are no user-relevant facts to extract. You should extract as many facts as are relevant.  If a fact is provided by the user and not an agent, it should be considered user-relevant. If an agent (assistant or system) provides a fact that reveals something about the user, it should also be considered user-relevant. Do not extract facts that are only about the assistant or system themselves.
 Do not include conversational filler, greetings, or temporary states.
 
 Required format:
