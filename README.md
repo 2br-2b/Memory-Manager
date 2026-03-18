@@ -1,6 +1,6 @@
-# MemoryWeave
+# PersisTag
 
-MemoryWeave is a self-hosted, long-term memory service for LLM agents. It ingests conversation turns, extracts and stores durable facts, and surfaces relevant memories at retrieval time — so your agents actually remember things across sessions. It exposes a REST API, an MCP server (14 tools for direct use with Claude Desktop / Claude Code), and a React management UI.
+PersisTag is a self-hosted, long-term memory service for LLM agents. It ingests conversation turns, extracts and stores durable facts, and surfaces relevant memories at retrieval time — so your agents actually remember things across sessions. It exposes a REST API, an MCP server (14 tools for direct use with Claude Desktop / Claude Code), and a React management UI.
 
 ---
 
@@ -21,8 +21,8 @@ MemoryWeave is a self-hosted, long-term memory service for LLM agents. It ingest
 ### Step 1: Clone the repo
 
 ```bash
-git clone https://github.com/your-org/memoryweave.git
-cd memoryweave
+git clone https://github.com/your-org/persistag.git
+cd persistag
 ```
 
 ### Step 2: Run the start script
@@ -44,7 +44,7 @@ On the first run, the script walks you through a short setup wizard:
 
 - Which LLM backend to use (Ollama, OpenAI, Anthropic, Groq, OpenRouter, or manual)
 - Which embedding model to use
-- An admin API key for MemoryWeave (auto-generated if you leave it blank)
+- An admin API key for PersisTag (auto-generated if you leave it blank)
 
 It writes `.env`, then spins up the full Docker stack. At the end it prints the service URLs and your API key.
 
@@ -69,7 +69,7 @@ The file is already in the repo root. It looks like this:
 ```json
 {
   "mcpServers": {
-    "memoryweave": {
+    "persistag": {
       "type": "http",
       "url": "http://localhost:8005/mcp",
       "headers": {
@@ -80,14 +80,14 @@ The file is already in the repo root. It looks like this:
 }
 ```
 
-Replace `<your-api-key>` with the key shown at the end of `./start.sh` (or the value of `MEMORYWEAVE_AUTH__API_KEYS` in your `.env`).
+Replace `<your-api-key>` with the key shown at the end of `./start.sh` (or the value of `PERSISTAG_AUTH__API_KEYS` in your `.env`).
 
 ### Claude Desktop (`claude_desktop_config.json`)
 
 ```json
 {
   "mcpServers": {
-    "memoryweave": {
+    "persistag": {
       "command": "npx",
       "args": ["-y", "@modelcontextprotocol/client-http", "http://localhost:8005/mcp"],
       "env": {
@@ -102,50 +102,50 @@ Replace `<your-api-key>` with the key shown at the end of `./start.sh` (or the v
 
 ## Configuration
 
-All settings are environment variables prefixed `MEMORYWEAVE_`. Double underscores (`__`) navigate nested settings. Edit `.env` to change them.
+All settings are environment variables prefixed `PERSISTAG_`. Double underscores (`__`) navigate nested settings. Edit `.env` to change them.
 
 | Variable | Default | Description |
 |---|---|---|
-| `MEMORYWEAVE_PIPELINE_LLM__MODEL` | `ollama/mistral:7b-instruct` | LiteLLM model string for the internal pipeline LLM |
-| `MEMORYWEAVE_PIPELINE_LLM__API_BASE` | `http://localhost:11434` | API base URL (Ollama default; docker-compose overrides to `http://ollama:11434`) |
-| `MEMORYWEAVE_EMBEDDING__MODEL` | `nomic-embed-text` | Embedding model name |
-| `MEMORYWEAVE_EMBEDDING__BASE_URL` | `http://localhost:11434/v1` | Embedding API base |
-| `MEMORYWEAVE_EMBEDDING__DIMENSION` | `768` | Vector dimension (must match the model) |
-| `MEMORYWEAVE_RETRIEVAL__MMR_ENABLED` | `true` | Enable MMR diversity reranking |
-| `MEMORYWEAVE_RETRIEVAL__MMR_LAMBDA` | `0.7` | MMR lambda (0 = max diversity, 1 = max relevance) |
-| `MEMORYWEAVE_INGESTION__ENTROPY_THRESHOLD` | `0.35` | Minimum entropy score for a turn to be extracted |
-| `MEMORYWEAVE_RETRIEVAL__SYSTEM_CONTEXT_BOOST` | `1.2` | Score multiplier for memories matching the `system_context` tag |
-| `MEMORYWEAVE_CONSOLIDATION__CRON` | `0 3 * * *` | Nightly consolidation schedule; set to `"disabled"` to use an external scheduler |
-| `MEMORYWEAVE_CONSOLIDATION__STALE_SESSION_HOURS` | `24` | Hours before SESSION-scoped memories are expired |
-| `MEMORYWEAVE_CONSOLIDATION__MAX_ACTIVE_QUESTIONS` | `10` | Max pending clarification questions per user |
-| `MEMORYWEAVE_CONSOLIDATION__QUESTION_STALE_DAYS` | `7` | Days before presented questions are auto-dismissed |
-| `MEMORYWEAVE_CONSOLIDATION__MAX_QUESTION_LENGTH` | `500` | Max character length of a generated question |
-| `MEMORYWEAVE_AUTH__MODE` | `api_key` | `none`, `api_key`, or `proxy`. Defaults to `api_key` in docker-compose. |
-| `MEMORYWEAVE_AUTH__API_KEYS` | `` | Comma-separated master API keys (required when `mode=api_key`) |
+| `PERSISTAG_PIPELINE_LLM__MODEL` | `ollama/mistral:7b-instruct` | LiteLLM model string for the internal pipeline LLM |
+| `PERSISTAG_PIPELINE_LLM__API_BASE` | `http://localhost:11434` | API base URL (Ollama default; docker-compose overrides to `http://ollama:11434`) |
+| `PERSISTAG_EMBEDDING__MODEL` | `nomic-embed-text` | Embedding model name |
+| `PERSISTAG_EMBEDDING__BASE_URL` | `http://localhost:11434/v1` | Embedding API base |
+| `PERSISTAG_EMBEDDING__DIMENSION` | `768` | Vector dimension (must match the model) |
+| `PERSISTAG_RETRIEVAL__MMR_ENABLED` | `true` | Enable MMR diversity reranking |
+| `PERSISTAG_RETRIEVAL__MMR_LAMBDA` | `0.7` | MMR lambda (0 = max diversity, 1 = max relevance) |
+| `PERSISTAG_INGESTION__ENTROPY_THRESHOLD` | `0.35` | Minimum entropy score for a turn to be extracted |
+| `PERSISTAG_RETRIEVAL__SYSTEM_CONTEXT_BOOST` | `1.2` | Score multiplier for memories matching the `system_context` tag |
+| `PERSISTAG_CONSOLIDATION__CRON` | `0 3 * * *` | Nightly consolidation schedule; set to `"disabled"` to use an external scheduler |
+| `PERSISTAG_CONSOLIDATION__STALE_SESSION_HOURS` | `24` | Hours before SESSION-scoped memories are expired |
+| `PERSISTAG_CONSOLIDATION__MAX_ACTIVE_QUESTIONS` | `10` | Max pending clarification questions per user |
+| `PERSISTAG_CONSOLIDATION__QUESTION_STALE_DAYS` | `7` | Days before presented questions are auto-dismissed |
+| `PERSISTAG_CONSOLIDATION__MAX_QUESTION_LENGTH` | `500` | Max character length of a generated question |
+| `PERSISTAG_AUTH__MODE` | `api_key` | `none`, `api_key`, or `proxy`. Defaults to `api_key` in docker-compose. |
+| `PERSISTAG_AUTH__API_KEYS` | `` | Comma-separated master API keys (required when `mode=api_key`) |
 
 ---
 
 ## LLM options
 
-MemoryWeave uses [LiteLLM](https://docs.litellm.ai/docs/providers) for the internal pipeline LLM. Any LiteLLM-compatible model string works:
+PersisTag uses [LiteLLM](https://docs.litellm.ai/docs/providers) for the internal pipeline LLM. Any LiteLLM-compatible model string works:
 
 ```bash
 # Local (Ollama) — recommended for homelab
-MEMORYWEAVE_PIPELINE_LLM__MODEL=ollama/mistral:7b-instruct
-MEMORYWEAVE_PIPELINE_LLM__MODEL=ollama/mistral:7b-instruct-q4  # quantized, uses less RAM
+PERSISTAG_PIPELINE_LLM__MODEL=ollama/mistral:7b-instruct
+PERSISTAG_PIPELINE_LLM__MODEL=ollama/mistral:7b-instruct-q4  # quantized, uses less RAM
 
 # OpenAI
-MEMORYWEAVE_PIPELINE_LLM__MODEL=openai/gpt-4o-mini
-MEMORYWEAVE_PIPELINE_LLM__API_BASE=   # leave blank for cloud
+PERSISTAG_PIPELINE_LLM__MODEL=openai/gpt-4o-mini
+PERSISTAG_PIPELINE_LLM__API_BASE=   # leave blank for cloud
 
 # Anthropic
-MEMORYWEAVE_PIPELINE_LLM__MODEL=anthropic/claude-haiku-4-5
+PERSISTAG_PIPELINE_LLM__MODEL=anthropic/claude-haiku-4-5
 
 # Groq (fast, generous free tier)
-MEMORYWEAVE_PIPELINE_LLM__MODEL=groq/llama-3.1-8b-instant
+PERSISTAG_PIPELINE_LLM__MODEL=groq/llama-3.1-8b-instant
 
 # OpenRouter
-MEMORYWEAVE_PIPELINE_LLM__MODEL=openrouter/meta-llama/llama-3.1-8b-instruct
+PERSISTAG_PIPELINE_LLM__MODEL=openrouter/meta-llama/llama-3.1-8b-instruct
 ```
 
 ---

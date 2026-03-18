@@ -20,7 +20,7 @@ The `ai/RESEARCH.md` and `ai/GLOSSARY.md` files are reference documents and do n
 uv sync
 
 # Run the service locally (dev)
-uv run uvicorn memoryweave.main:app --reload --reload-exclude "logs/*" --reload-exclude "scripts/*" --host 0.0.0.0 --port 8005
+uv run uvicorn persistag.main:app --reload --reload-exclude "logs/*" --reload-exclude "scripts/*" --host 0.0.0.0 --port 8005
 
 # Unit tests (no external services required)
 uv run pytest tests/unit/ -v
@@ -45,7 +45,7 @@ docker compose --profile db --profile app up -d
 docker compose --profile db --profile app --profile llm up -d
 
 # Run database migrations only
-uv run python -c "import asyncio; from memoryweave.migrations import run_migrations; from memoryweave.config import get_settings; asyncio.run(run_migrations(get_settings().storage.postgres.dsn))"
+uv run python -c "import asyncio; from persistag.migrations import run_migrations; from persistag.config import get_settings; asyncio.run(run_migrations(get_settings().storage.postgres.dsn))"
 ```
 
 ## Type Checking
@@ -54,7 +54,7 @@ Pyright is configured in strict mode (`pyrightconfig.json`). Never use `type: ig
 
 ## Architecture
 
-MemoryWeave is a long-term memory service for LLM agents. **All stages (1–5) are complete**: ingestion pipeline, hybrid retrieval, REST API, MCP server (14 tools), React UI, tag consolidation, Prometheus metrics, rate limiting, and Helm chart. Remaining work is minor ops/hardening items (see `ai/TODO.md`).
+PersisTag is a long-term memory service for LLM agents. **All stages (1–5) are complete**: ingestion pipeline, hybrid retrieval, REST API, MCP server (14 tools), React UI, tag consolidation, Prometheus metrics, rate limiting, and Helm chart. Remaining work is minor ops/hardening items (see `ai/TODO.md`).
 
 ### Data Flow
 
@@ -88,7 +88,7 @@ POST /api/v1/retrieve
 
 - **No Redis.** Tag cache = in-process TTL dict invalidated via Postgres NOTIFY. Job queue = Postgres `SKIP LOCKED`. Dedup locks = `pg_try_advisory_lock`.
 - **Bi-temporal model.** Facts are never deleted — they are *invalidated* (`t_valid_end`, `t_system_invalidated`). `superseded_by` links the chain.
-- **Pipeline LLM is separate from host LLM.** Configured via LiteLLM model string (`MEMORYWEAVE_PIPELINE_LLM__MODEL`). Supports Ollama, OpenAI, Anthropic, Groq, OpenRouter.
+- **Pipeline LLM is separate from host LLM.** Configured via LiteLLM model string (`PERSISTAG_PIPELINE_LLM__MODEL`). Supports Ollama, OpenAI, Anthropic, Groq, OpenRouter.
 - **Qdrant collections are per-user.** Each `user_id` gets its own Qdrant collection, created lazily on first ingest.
 - **Hybrid retrieval dominates accuracy.** Per research in `ai/RESEARCH.md`: retrieval method accounts for a 20-point accuracy swing vs. 3–8 points from write strategy. BM25-only on extracted facts has a 46% retrieval failure rate under vocabulary mismatch.
 - **Tags are a controlled tree (max depth 5).** LLM creates new leaf tags at ingestion. The consolidation job (`ConsolidationService`) merges near-duplicates nightly. Tag cache is invalidated via Postgres NOTIFY on `tag_tree_updated`.
@@ -142,25 +142,25 @@ cd ui && npm run lint
 cd ui && npm run build
 ```
 
-`VITE_API_BASE` defaults to `http://localhost:8005`. The dev server runs on port 5173. In Docker, the `ui` service (profile `app`) sets `VITE_API_BASE=http://memoryweave:8005`.
+`VITE_API_BASE` defaults to `http://localhost:8005`. The dev server runs on port 5173. In Docker, the `ui` service (profile `app`) sets `VITE_API_BASE=http://persistag:8005`.
 
 ## Localization (Crowdin)
 
-Translatable strings are marked with `_()` from `memoryweave.i18n` and extracted via `babel` into `.pot`/`.po` files. Crowdin syncs those files via the `crowdin.yml` config at the project root. The Stage 3 UI will use separate JSON locale files.
+Translatable strings are marked with `_()` from `persistag.i18n` and extracted via `babel` into `.pot`/`.po` files. Crowdin syncs those files via the `crowdin.yml` config at the project root. The Stage 3 UI will use separate JSON locale files.
 
 ```bash
 # Add babel to dev dependencies first (one-time)
 uv add --dev babel
 
 # Extract / update the source template after adding/changing strings
-uv run pybabel extract -F babel.cfg -k _ -o locales/memoryweave.pot src/
-uv run pybabel update -i locales/memoryweave.pot -d locales -D memoryweave
+uv run pybabel extract -F babel.cfg -k _ -o locales/persistag.pot src/
+uv run pybabel update -i locales/persistag.pot -d locales -D persistag
 
 # Initialize a new language
-uv run pybabel init -l fr -i locales/memoryweave.pot -d locales -D memoryweave
+uv run pybabel init -l fr -i locales/persistag.pot -d locales -D persistag
 
 # Compile .po → .mo (done at Docker build time; .mo files are gitignored)
-uv run pybabel compile -d locales -D memoryweave
+uv run pybabel compile -d locales -D persistag
 ```
 
 See `ai/LOCALIZATION.md` for the full plan: runtime locale selection, Crowdin `crowdin.yml`, Dockerfile changes, and `.gitignore` additions.
@@ -175,4 +175,4 @@ See `ai/LOCALIZATION.md` for the full plan: runtime locale selection, Crowdin `c
 
 ### Environment
 
-All configuration is via environment variables prefixed `MEMORYWEAVE_`. See `.env.example` for the full list. Double underscores (`__`) navigate nested settings (e.g. `MEMORYWEAVE_PIPELINE_LLM__MODEL`).
+All configuration is via environment variables prefixed `PERSISTAG_`. See `.env.example` for the full list. Double underscores (`__`) navigate nested settings (e.g. `PERSISTAG_PIPELINE_LLM__MODEL`).

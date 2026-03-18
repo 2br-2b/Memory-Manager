@@ -2,8 +2,8 @@
 Unit tests for MMR diversity reranking and Jaccard similarity.
 No external services needed.
 """
-from memoryweave.processing.reranker import apply_mmr, _jaccard_similarity
-from memoryweave.models import MemoryRecord, MemoryRecordWithScore, MemoryType
+from persistag.processing.reranker import apply_mmr, _jaccard_similarity
+from persistag.models import MemoryRecord, MemoryRecordWithScore, MemoryType
 from datetime import datetime, timezone
 from uuid import uuid4
 

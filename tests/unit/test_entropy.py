@@ -3,7 +3,7 @@ Unit tests for entropy scoring.
 No external services needed.
 """
 import pytest
-from memoryweave.processing.sparse import entropy_score
+from persistag.processing.sparse import entropy_score
 
 
 @pytest.mark.parametrize("text,expected_range", [

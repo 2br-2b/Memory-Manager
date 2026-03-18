@@ -15,12 +15,12 @@ from fastapi import FastAPI
 from starlette.requests import Request
 from starlette.testclient import TestClient
 
-from memoryweave.auth import (
+from persistag.auth import (
     generate_api_key,
     require_admin,
     require_own_user,
 )
-import memoryweave.auth as _auth
+import persistag.auth as _auth
 
 
 # ─────────────────────────────────────────────────────────────
@@ -33,9 +33,9 @@ class TestGenerateApiKey:
         assert isinstance(plaintext, str)
         assert isinstance(digest, str)
 
-    def test_plaintext_has_mw_prefix(self):
+    def test_plaintext_has_pt_prefix(self):
         plaintext, _ = generate_api_key()
-        assert plaintext.startswith("mw-")
+        assert plaintext.startswith("pt-")
 
     def test_hash_matches_plaintext(self):
         plaintext, digest = generate_api_key()
@@ -195,8 +195,8 @@ def _make_app_and_patch(
     proxy_admin_group: str | None = None,
 ) -> tuple[TestClient, AbstractContextManager[Any]]:
     """Return (TestClient, mock_patch) — caller must use mock_patch as a context manager."""
-    from memoryweave.auth import AuthMiddleware
-    from memoryweave.config import AuthSettings, Settings
+    from persistag.auth import AuthMiddleware
+    from persistag.config import AuthSettings, Settings
 
     app = FastAPI()
     app.add_middleware(AuthMiddleware, get_postgres=lambda: None)
@@ -222,7 +222,7 @@ def _make_app_and_patch(
         proxy_admin_group=proxy_admin_group,
     )
 
-    patch = mock.patch("memoryweave.config.get_settings", return_value=settings)
+    patch = mock.patch("persistag.config.get_settings", return_value=settings)
     return TestClient(app, raise_server_exceptions=True), patch
 
 
@@ -323,12 +323,12 @@ class TestAuthMiddlewareProxyMode:
 
     def test_admin_group_grants_admin_scope(self):
         client, patch = _make_app_and_patch(
-            mode="proxy", proxy_header="X-authentik-uid", proxy_admin_group="mw-admins"
+            mode="proxy", proxy_header="X-authentik-uid", proxy_admin_group="pt-admins"
         )
         with patch:
             resp = client.get(
                 "/api/v1/test",
-                headers={"X-authentik-uid": "uid-admin", "X-authentik-groups": "mw-users|mw-admins|mw-devs"},
+                headers={"X-authentik-uid": "uid-admin", "X-authentik-groups": "pt-users|pt-admins|pt-devs"},
             )
         assert resp.status_code == 200
         data = resp.json()
@@ -337,12 +337,12 @@ class TestAuthMiddlewareProxyMode:
 
     def test_user_not_in_admin_group_gets_user_scope(self):
         client, patch = _make_app_and_patch(
-            mode="proxy", proxy_header="X-authentik-uid", proxy_admin_group="mw-admins"
+            mode="proxy", proxy_header="X-authentik-uid", proxy_admin_group="pt-admins"
         )
         with patch:
             resp = client.get(
                 "/api/v1/test",
-                headers={"X-authentik-uid": "uid-regular", "X-authentik-groups": "mw-users"},
+                headers={"X-authentik-uid": "uid-regular", "X-authentik-groups": "pt-users"},
             )
         assert resp.status_code == 200
         assert resp.json()["auth_scope"] == "user"

@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 from unittest.mock import AsyncMock, MagicMock
 
-from memoryweave.processing.embedding import CachedEmbeddingProvider, EmbeddingProvider
+from persistag.processing.embedding import CachedEmbeddingProvider, EmbeddingProvider
 
 
 def _make_inner(dim: int = 4) -> MagicMock:

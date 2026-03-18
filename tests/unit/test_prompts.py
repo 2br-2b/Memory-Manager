@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from memoryweave.processing.prompts import (
+from persistag.processing.prompts import (
     contradiction_user,
     extraction_system,
     extraction_user,

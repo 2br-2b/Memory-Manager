@@ -9,12 +9,12 @@ import asyncio
 import logging
 import time
 
-from memoryweave.config import IngestionSettings
-from memoryweave.processing.embedding import EmbeddingProvider
-from memoryweave.processing.sparse import BM25SparseEncoder
-from memoryweave.services.ingestion import IngestionService
-from memoryweave.storage.postgres import PostgresStore
-from memoryweave.storage.qdrant import QdrantStore
+from persistag.config import IngestionSettings
+from persistag.processing.embedding import EmbeddingProvider
+from persistag.processing.sparse import BM25SparseEncoder
+from persistag.services.ingestion import IngestionService
+from persistag.storage.postgres import PostgresStore
+from persistag.storage.qdrant import QdrantStore
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ class IngestionWorker:
                     t0 = time.monotonic()
                     facts = await self.ingestion_service.process_job(job)
                     await self.postgres.complete_job(job.id, facts)
-                    from memoryweave.metrics import ingestion_duration_seconds, ingestion_facts_total
+                    from persistag.metrics import ingestion_duration_seconds, ingestion_facts_total
                     ingestion_duration_seconds.observe(time.monotonic() - t0)
                     if facts:
                         ingestion_facts_total.labels(user_id=job.user_id).inc(facts)

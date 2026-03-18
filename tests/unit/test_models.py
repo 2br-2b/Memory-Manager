@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 from datetime import datetime, timezone
 
-from memoryweave.models import (
+from persistag.models import (
     ClarificationQuestion,
     ContradictionStrategy,
     EpistemologicalStatus,

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ── MemoryWeave start.sh ──────────────────────────────────────────────────────
+# ── PersisTag start.sh ──────────────────────────────────────────────────────
 # Sets up .env (interactive wizard on first run) and starts the Docker stack.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -35,7 +35,7 @@ fi
 
 # ── Helper: generate a random token ──────────────────────────────────────────
 generate_token() {
-  local prefix="${1:-mw}"
+  local prefix="${1:-pt}"
   if command -v openssl &>/dev/null; then
     printf "%s-%s" "$prefix" "$(openssl rand -hex 16)"
   else
@@ -58,14 +58,14 @@ if [[ ! -f ".env" ]]; then
   fi
 
   info ""
-  info "${bold}MemoryWeave first-run setup${reset}"
+  info "${bold}PersisTag first-run setup${reset}"
   info "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
   info "This wizard will write a .env file for you. You can edit it"
   info "afterwards and re-run ./start.sh at any time."
   info ""
 
   # ── Step 1: LLM backend ───────────────────────────────────────────────────
-  info "Which LLM backend should MemoryWeave use for its internal pipeline"
+  info "Which LLM backend should PersisTag use for its internal pipeline"
   info "(extraction, tagging, contradiction detection)?"
   info ""
   info "  1) Ollama (local, free — recommended for homelab)"
@@ -99,17 +99,17 @@ if [[ ! -f ".env" ]]; then
       ollama_host_choice="${ollama_host_choice:-1}"
       if [[ "$ollama_host_choice" == "2" ]]; then
         use_ollama_docker=true
-        # docker-compose overrides MEMORYWEAVE_PIPELINE_LLM__API_BASE to http://ollama:11434
+        # docker-compose overrides PERSISTAG_PIPELINE_LLM__API_BASE to http://ollama:11434
         llm_api_base="http://localhost:11434"
       else
         use_ollama_docker=false
         read -rp "Ollama URL [http://localhost:11434]: " llm_api_base
         llm_api_base="${llm_api_base:-http://localhost:11434}"
         warn ""
-        warn "Note: when running in Docker, the MemoryWeave container needs to reach"
+        warn "Note: when running in Docker, the PersisTag container needs to reach"
         warn "your host's Ollama. On Linux use http://172.17.0.1:11434 or"
         warn "http://host-gateway:11434; on Docker Desktop use http://host.docker.internal:11434."
-        warn "Update MEMORYWEAVE_PIPELINE_LLM__API_BASE in .env if needed."
+        warn "Update PERSISTAG_PIPELINE_LLM__API_BASE in .env if needed."
       fi
       ;;
     2)
@@ -180,7 +180,7 @@ if [[ ! -f ".env" ]]; then
     embed_dimension="768"
   else
     info ""
-    info "Which embedding model should MemoryWeave use?"
+    info "Which embedding model should PersisTag use?"
     info ""
     info "  1) Ollama nomic-embed-text (still needs local Ollama running)"
     info "  2) sentence-transformers BAAI/bge-small-en-v1.5 (no Ollama, runs in-process, slower)"
@@ -226,15 +226,15 @@ if [[ ! -f ".env" ]]; then
     esac
   fi
 
-  # ── Step 3: MemoryWeave admin API key ────────────────────────────────────
-  default_mw_key="$(generate_token "mw")"
+  # ── Step 3: PersisTag admin API key ────────────────────────────────────
+  default_pt_key="$(generate_token "pt")"
   info ""
-  info "Set an admin API key for MemoryWeave."
+  info "Set an admin API key for PersisTag."
   info "This is the key you'll use in Claude Desktop / MCP clients to"
-  info "authenticate with MemoryWeave."
+  info "authenticate with PersisTag."
   info ""
-  read -rp "Admin API key [${default_mw_key}]: " mw_api_key
-  mw_api_key="${mw_api_key:-$default_mw_key}"
+  read -rp "Admin API key [${default_pt_key}]: " pt_api_key
+  pt_api_key="${pt_api_key:-$default_pt_key}"
 
   # ── Write .env ────────────────────────────────────────────────────────────
   info ""
@@ -257,15 +257,15 @@ if [[ ! -f ".env" ]]; then
     fi
   }
 
-  set_env "MEMORYWEAVE_PIPELINE_LLM__MODEL"   "$llm_model"
-  set_env "MEMORYWEAVE_PIPELINE_LLM__API_BASE" "$llm_api_base"
-  set_env "MEMORYWEAVE_EMBEDDING__PROVIDER"    "$embed_provider"
-  set_env "MEMORYWEAVE_EMBEDDING__MODEL"       "$embed_model"
-  set_env "MEMORYWEAVE_EMBEDDING__BASE_URL"    "$embed_base_url"
-  set_env "MEMORYWEAVE_EMBEDDING__API_KEY"     "$embed_api_key"
-  set_env "MEMORYWEAVE_EMBEDDING__DIMENSION"   "$embed_dimension"
-  set_env "MEMORYWEAVE_AUTH__MODE"             "api_key"
-  set_env "MEMORYWEAVE_AUTH__API_KEYS"         "$mw_api_key"
+  set_env "PERSISTAG_PIPELINE_LLM__MODEL"   "$llm_model"
+  set_env "PERSISTAG_PIPELINE_LLM__API_BASE" "$llm_api_base"
+  set_env "PERSISTAG_EMBEDDING__PROVIDER"    "$embed_provider"
+  set_env "PERSISTAG_EMBEDDING__MODEL"       "$embed_model"
+  set_env "PERSISTAG_EMBEDDING__BASE_URL"    "$embed_base_url"
+  set_env "PERSISTAG_EMBEDDING__API_KEY"     "$embed_api_key"
+  set_env "PERSISTAG_EMBEDDING__DIMENSION"   "$embed_dimension"
+  set_env "PERSISTAG_AUTH__MODE"             "api_key"
+  set_env "PERSISTAG_AUTH__API_KEYS"         "$pt_api_key"
 
   if [[ -n "${llm_api_key_var:-}" && -n "${llm_api_key_val:-}" ]]; then
     set_env "$llm_api_key_var" "$llm_api_key_val"
@@ -284,7 +284,7 @@ if [[ ! -f ".env" ]]; then
   fi
   info "  Embedding model:  $embed_model (provider: $embed_provider)"
   info "  Auth mode:        api_key"
-  info "  MemoryWeave key:  $mw_api_key"
+  info "  PersisTag key:  $pt_api_key"
   info ""
   warn "  Reminder: .env contains secrets — do not commit it to version control."
   success "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
@@ -302,24 +302,24 @@ profiles=("db" "app")
 # (Checked both the wizard path and the re-run path via a sentinel in .env.)
 if [[ "${use_ollama_docker:-false}" == "true" ]]; then
   profiles+=("llm")
-elif [[ -f ".env" ]] && grep -q "^MEMORYWEAVE_OLLAMA_DOCKER=true" .env 2>/dev/null; then
+elif [[ -f ".env" ]] && grep -q "^PERSISTAG_OLLAMA_DOCKER=true" .env 2>/dev/null; then
   profiles+=("llm")
 fi
 
 # Persist the docker-ollama choice so re-runs without the wizard stay consistent
 if [[ -f ".env" ]]; then
   if [[ "${use_ollama_docker:-false}" == "true" ]]; then
-    if grep -q "^#\?MEMORYWEAVE_OLLAMA_DOCKER=" .env 2>/dev/null; then
-      sed -i "s|^#\?MEMORYWEAVE_OLLAMA_DOCKER=.*|MEMORYWEAVE_OLLAMA_DOCKER=true|" .env
+    if grep -q "^#\?PERSISTAG_OLLAMA_DOCKER=" .env 2>/dev/null; then
+      sed -i "s|^#\?PERSISTAG_OLLAMA_DOCKER=.*|PERSISTAG_OLLAMA_DOCKER=true|" .env
     else
-      printf "\nMEMORYWEAVE_OLLAMA_DOCKER=true\n" >> .env
+      printf "\nPERSISTAG_OLLAMA_DOCKER=true\n" >> .env
     fi
   elif [[ "${use_ollama:-false}" == "true" ]]; then
     # Explicitly local — write false so re-runs don't add the llm profile
-    if grep -q "^#\?MEMORYWEAVE_OLLAMA_DOCKER=" .env 2>/dev/null; then
-      sed -i "s|^#\?MEMORYWEAVE_OLLAMA_DOCKER=.*|MEMORYWEAVE_OLLAMA_DOCKER=false|" .env
+    if grep -q "^#\?PERSISTAG_OLLAMA_DOCKER=" .env 2>/dev/null; then
+      sed -i "s|^#\?PERSISTAG_OLLAMA_DOCKER=.*|PERSISTAG_OLLAMA_DOCKER=false|" .env
     else
-      printf "\nMEMORYWEAVE_OLLAMA_DOCKER=false\n" >> .env
+      printf "\nPERSISTAG_OLLAMA_DOCKER=false\n" >> .env
     fi
   fi
 fi
@@ -332,7 +332,7 @@ done
 
 # ── Launch ────────────────────────────────────────────────────────────────────
 info ""
-info "Starting MemoryWeave with profiles: ${profiles[*]}"
+info "Starting PersisTag with profiles: ${profiles[*]}"
 info "Running: docker compose${profile_flags} up -d --build"
 info ""
 
@@ -356,14 +356,14 @@ if [[ "$compose_exit" -ne 0 ]]; then
 fi
 
 # ── Read the final API key from .env for the success message ─────────────────
-final_mw_key=""
+final_pt_key=""
 if [[ -f ".env" ]]; then
-  final_mw_key="$(grep -E '^MEMORYWEAVE_AUTH__API_KEYS=' .env | cut -d'=' -f2- || true)"
+  final_pt_key="$(grep -E '^PERSISTAG_AUTH__API_KEYS=' .env | cut -d'=' -f2- || true)"
 fi
 
 # ── Success ───────────────────────────────────────────────────────────────────
 info ""
-success "✓ MemoryWeave is running!"
+success "✓ PersisTag is running!"
 info ""
 info "  API:  http://localhost:8005"
 info "  UI:   http://localhost:5173"
@@ -374,11 +374,11 @@ fi
 info ""
 info "MCP config for Claude Desktop / Claude Code:"
 info "  Use the file: .mcp.json  (already in this directory)"
-if [[ -n "$final_mw_key" ]]; then
-  info "  API key: ${final_mw_key}"
+if [[ -n "$final_pt_key" ]]; then
+  info "  API key: ${final_pt_key}"
 fi
 info ""
 info "To stop:                docker compose down"
 info "To restart (no rebuild): docker compose${profile_flags} up -d"
-info "To view logs:           docker compose logs -f memoryweave"
+info "To view logs:           docker compose logs -f persistag"
 info ""

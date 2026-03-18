@@ -1,5 +1,5 @@
 """
-MemoryWeave invoke tasks.
+PersisTag invoke tasks.
 
 Usage:
     uv run inv --list                  # list all tasks
@@ -45,7 +45,7 @@ def _env_value(key: str) -> str:
 
 def _ollama_in_docker() -> bool:
     """Return True if .env says to run Ollama inside Docker Compose."""
-    return _env_value("MEMORYWEAVE_OLLAMA_DOCKER").strip().lower() == "true"
+    return _env_value("PERSISTAG_OLLAMA_DOCKER").strip().lower() == "true"
 
 
 def _compose(c: Context, *args: str, profiles: list[str] | None = None, **kwargs) -> None:
@@ -84,8 +84,8 @@ def migrate(c):
     c.run(
         'uv run python -c "'
         "import asyncio; "
-        "from memoryweave.migrations import run_migrations; "
-        "from memoryweave.config import get_settings; "
+        "from persistag.migrations import run_migrations; "
+        "from persistag.config import get_settings; "
         'asyncio.run(run_migrations(get_settings().storage.postgres.dsn))"',
         pty=False,
     )
@@ -95,9 +95,9 @@ def migrate(c):
 
 @task(help={"detach": "Run in background (default: True)"})
 def api(c, detach=True):
-    """Start the MemoryWeave API container (requires db to be running)."""
+    """Start the PersisTag API container (requires db to be running)."""
     flags = "-d" if detach else ""
-    _compose(c, f"up {flags} memoryweave", profiles=["app"])
+    _compose(c, f"up {flags} persistag", profiles=["app"])
 
 
 @task(help={"detach": "Run in background (default: True)"})
@@ -125,7 +125,7 @@ def up(c, ollama_docker=None, build=True, detach=True):
     flag_str = " ".join(flags)
     _compose(c, f"up {flag_str}", profiles=profiles)
 
-    api_key = _env_value("MEMORYWEAVE_AUTH__API_KEYS").strip()
+    api_key = _env_value("PERSISTAG_AUTH__API_KEYS").strip()
     print("\n  API:  http://localhost:8005")
     print("  UI:   http://localhost:5173")
     print("  Docs: http://localhost:8005/docs")
@@ -160,8 +160,8 @@ def ps(c):
 # ── Logs ──────────────────────────────────────────────────────────────────────
 
 SERVICE_ALIASES = {
-    "api": "memoryweave",
-    "app": "memoryweave",
+    "api": "persistag",
+    "app": "persistag",
 }
 
 @task(
@@ -183,7 +183,7 @@ def logs(c, service="", tail=50):
 def dev(c):
     """Run the API locally with hot-reload (requires db services running)."""
     c.run(
-        "uv run uvicorn memoryweave.main:app "
+        "uv run uvicorn persistag.main:app "
         "--reload "
         '--reload-exclude "logs/*" '
         '--reload-exclude "scripts/*" '
@@ -242,7 +242,7 @@ def check(c):
 @task(help={"user": "Run consolidation for a specific user_id only"})
 def consolidate(c, user=""):
     """Trigger the nightly consolidation job via the admin API."""
-    api_key = _env_value("MEMORYWEAVE_AUTH__API_KEYS").strip()
+    api_key = _env_value("PERSISTAG_AUTH__API_KEYS").strip()
     header = f'-H "X-API-Key: {api_key}"' if api_key else ""
     body = f'{{"user_id": "{user}"}}' if user else "{}"
     c.run(

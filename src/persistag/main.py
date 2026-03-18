@@ -1,5 +1,5 @@
 """
-MemoryWeave FastAPI application.
+PersisTag FastAPI application.
 
 Stage 1: Core storage + pipeline + minimal test interface.
 The MCP server will be added in Stage 2.
@@ -22,10 +22,10 @@ from starlette.middleware.base import BaseHTTPMiddleware as _BaseHTTPMiddleware
 from starlette.middleware.base import RequestResponseEndpoint as _RequestResponseEndpoint
 from starlette.responses import Response as _Response
 
-from memoryweave.auth import AuthMiddleware, require_admin, require_own_user
-from memoryweave.config import get_settings, LogFormat, Settings
-from memoryweave.ratelimit import RateLimitMiddleware
-from memoryweave.metrics import (
+from persistag.auth import AuthMiddleware, require_admin, require_own_user
+from persistag.config import get_settings, LogFormat, Settings
+from persistag.ratelimit import RateLimitMiddleware
+from persistag.metrics import (
     CONTENT_TYPE_LATEST,
     generate_latest,
     REGISTRY,
@@ -34,9 +34,9 @@ from memoryweave.metrics import (
     retrieval_results_total,
     job_queue_depth,
 )
-from memoryweave.jobs.worker import IngestionWorker, periodic_qdrant_resync
-from memoryweave.llm.pipeline import PipelineLLMProvider
-from memoryweave.models import (
+from persistag.jobs.worker import IngestionWorker, periodic_qdrant_resync
+from persistag.llm.pipeline import PipelineLLMProvider
+from persistag.models import (
     ApiKeyCreateRequest,
     ApiKeyCreateResponse,
     ApiKeyRecord,
@@ -59,16 +59,16 @@ from memoryweave.models import (
     QuestionPatch,
     ConversationSearchRequest,
 )
-from memoryweave.processing.embedding import EmbeddingProvider, make_embedding_provider
-from memoryweave.processing.reranker import CrossEncoderReranker
-from memoryweave.processing.sparse import BM25SparseEncoder
-from memoryweave.services.consolidation import ConsolidationService
-from memoryweave.services.ingestion import IngestionService
-from memoryweave.services.retrieval import RetrievalService
-from memoryweave.mcp.server import mcp as _mcp_server
-from memoryweave.storage.postgres import PostgresStore
-from memoryweave.storage.qdrant import QdrantStore
-from memoryweave.storage.tag_cache import TagCache
+from persistag.processing.embedding import EmbeddingProvider, make_embedding_provider
+from persistag.processing.reranker import CrossEncoderReranker
+from persistag.processing.sparse import BM25SparseEncoder
+from persistag.services.consolidation import ConsolidationService
+from persistag.services.ingestion import IngestionService
+from persistag.services.retrieval import RetrievalService
+from persistag.mcp.server import mcp as _mcp_server
+from persistag.storage.postgres import PostgresStore
+from persistag.storage.qdrant import QdrantStore
+from persistag.storage.tag_cache import TagCache
 
 logger = structlog.get_logger(__name__)
 
@@ -102,10 +102,10 @@ async def lifespan(app: FastAPI):
 
     # ── Configure logging ─────────────────────────────────────
     _configure_logging(settings)
-    logger.info("MemoryWeave starting", version="0.1.0-stage1")
+    logger.info("PersisTag starting", version="0.1.0-stage1")
 
     # ── Run database migrations ───────────────────────────────
-    from memoryweave.migrations import run_migrations
+    from persistag.migrations import run_migrations
     logger.info("Running database migrations")
     await run_migrations(settings.storage.postgres.dsn)
     logger.info("Migrations complete")
@@ -200,7 +200,7 @@ async def lifespan(app: FastAPI):
     state.background_tasks = [notify_task, resync_task]
 
     logger.info(
-        "MemoryWeave ready",
+        "PersisTag ready",
         workers=len(workers),
         llm_model=settings.pipeline_llm.model,
         embedding_model=settings.embedding.model,
@@ -209,7 +209,7 @@ async def lifespan(app: FastAPI):
         yield
 
     # ── Shutdown ───────────────────────────────────────────────
-    logger.info("MemoryWeave shutting down")
+    logger.info("PersisTag shutting down")
     for task in [*workers, *state.background_tasks]:
         task.cancel()
     await asyncio.gather(*workers, *state.background_tasks, return_exceptions=True)
@@ -223,7 +223,7 @@ async def lifespan(app: FastAPI):
 # ─────────────────────────────────────────────────────────────
 
 app = FastAPI(
-    title="MemoryWeave",
+    title="PersisTag",
     description="Long-term memory service for LLM agents — Stage 1",
     version="0.1.0",
     lifespan=lifespan,
@@ -709,7 +709,7 @@ async def delete_user(user_id: str, http_request: Request):
 async def create_api_key(request: ApiKeyCreateRequest, http_request: Request):
     """Generate a new API key bound to a user_id. The plaintext key is returned once."""
     require_admin(http_request)
-    from memoryweave.auth import generate_api_key
+    from persistag.auth import generate_api_key
     plaintext, key_hash = generate_api_key()
     key_prefix = plaintext[:10]
     record = await state.postgres.create_api_key(

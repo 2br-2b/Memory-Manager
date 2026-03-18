@@ -6,17 +6,17 @@ Two implementations:
   - SentenceTransformerEmbeddingProvider: fully local, no external API needed
 
 Configure via:
-    MEMORYWEAVE_EMBEDDING__PROVIDER=openai_compat
-    MEMORYWEAVE_EMBEDDING__BASE_URL=http://ollama:11434/v1
-    MEMORYWEAVE_EMBEDDING__MODEL=nomic-embed-text
-    MEMORYWEAVE_EMBEDDING__DIMENSION=768
+    PERSISTAG_EMBEDDING__PROVIDER=openai_compat
+    PERSISTAG_EMBEDDING__BASE_URL=http://ollama:11434/v1
+    PERSISTAG_EMBEDDING__MODEL=nomic-embed-text
+    PERSISTAG_EMBEDDING__DIMENSION=768
 
 LRU cache
 ---------
 embed_one() results are cached in an in-process LRU keyed on the raw text
-string.  The cache size is controlled by MEMORYWEAVE_EMBEDDING__CACHE_SIZE
+string.  The cache size is controlled by PERSISTAG_EMBEDDING__CACHE_SIZE
 (default 1024, 0 = disabled).  Hits/misses are tracked via Prometheus counters
-in memoryweave.metrics.
+in persistag.metrics.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 from more_itertools import chunked
 from openai import AsyncOpenAI
 
-from memoryweave.config import EmbeddingProviderType, EmbeddingSettings
+from persistag.config import EmbeddingProviderType, EmbeddingSettings
 
 
 class EmbeddingProvider(ABC):
@@ -71,11 +71,11 @@ class CachedEmbeddingProvider(EmbeddingProvider):
 
         if text in self._cache:
             self._cache.move_to_end(text)
-            from memoryweave.metrics import embedding_cache_hits_total
+            from persistag.metrics import embedding_cache_hits_total
             embedding_cache_hits_total.inc()
             return self._cache[text]
 
-        from memoryweave.metrics import embedding_cache_misses_total
+        from persistag.metrics import embedding_cache_misses_total
         embedding_cache_misses_total.inc()
         vec = await self._inner.embed_one(text)
         self._cache[text] = vec

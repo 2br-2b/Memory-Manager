@@ -1,6 +1,6 @@
 apiVersion: v2
-name: memoryweave
-description: LLM-agnostic long-term memory service (MemoryWeave)
+name: persistag
+description: LLM-agnostic long-term memory service (PersisTag)
 type: application
 version: 0.1.0
 appVersion: "0.1.0"

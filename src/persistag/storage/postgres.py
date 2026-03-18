@@ -19,8 +19,8 @@ from uuid import UUID
 import asyncpg  # type: ignore[import-untyped]
 import mmh3
 
-from memoryweave.config import PostgresSettings
-from memoryweave.models import (
+from persistag.config import PostgresSettings
+from persistag.models import (
     ApiKeyRecord,
     ApiKeyScope,
     ClarificationQuestion,

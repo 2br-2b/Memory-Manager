@@ -12,17 +12,17 @@ from datetime import datetime, timezone
 from typing import Optional
 from uuid import UUID
 
-from memoryweave.config import RetrievalSettings
-from memoryweave.models import (
+from persistag.config import RetrievalSettings
+from persistag.models import (
     MemoryRecordWithScore,
     RetrieveFilters,
     RetrieveResponse,
 )
-from memoryweave.processing.embedding import EmbeddingProvider
-from memoryweave.processing.reranker import CrossEncoderReranker, apply_mmr
-from memoryweave.processing.sparse import BM25SparseEncoder
-from memoryweave.storage.postgres import PostgresStore
-from memoryweave.storage.qdrant import QdrantStore
+from persistag.processing.embedding import EmbeddingProvider
+from persistag.processing.reranker import CrossEncoderReranker, apply_mmr
+from persistag.processing.sparse import BM25SparseEncoder
+from persistag.storage.postgres import PostgresStore
+from persistag.storage.qdrant import QdrantStore
 
 logger = logging.getLogger(__name__)
 

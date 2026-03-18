@@ -1,6 +1,6 @@
 import { useState, useCallback } from "react";
 
-const STORAGE_KEY = "memoryweave_api_key";
+const STORAGE_KEY = "persistag_api_key";
 
 export function useApiKey(): [string, (key: string) => void, () => void] {
   const [apiKey, setApiKeyState] = useState<string>(

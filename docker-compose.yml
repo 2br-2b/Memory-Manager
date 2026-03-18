@@ -1,8 +1,8 @@
 services:
 
-  # ── MemoryWeave API ─────────────────────────────────────────
+  # ── PersisTag API ─────────────────────────────────────────
   # Usage: docker compose --profile db --profile app up -d
-  memoryweave:
+  persistag:
     profiles: [app]
     build:
       context: .
@@ -13,12 +13,12 @@ services:
     env_file:
       - .env
     environment:
-      MEMORYWEAVE_STORAGE__POSTGRES__DSN: postgresql://postgres:postgres@postgres:5432/memoryweave
-      MEMORYWEAVE_STORAGE__QDRANT__URL: http://qdrant:6333
-      MEMORYWEAVE_PIPELINE_LLM__API_BASE: http://ollama:11434
+      PERSISTAG_STORAGE__POSTGRES__DSN: postgresql://postgres:postgres@postgres:5432/persistag
+      PERSISTAG_STORAGE__QDRANT__URL: http://qdrant:6333
+      PERSISTAG_PIPELINE_LLM__API_BASE: http://ollama:11434
       # Auth is enabled by default in docker-compose. Set to "none" to disable.
-      # When mode=api_key you must also set MEMORYWEAVE_AUTH__API_KEYS in your .env.
-      MEMORYWEAVE_AUTH__MODE: ${MEMORYWEAVE_AUTH__MODE:-api_key}
+      # When mode=api_key you must also set PERSISTAG_AUTH__API_KEYS in your .env.
+      PERSISTAG_AUTH__MODE: ${PERSISTAG_AUTH__MODE:-api_key}
     depends_on:
       postgres:
         condition: service_healthy
@@ -26,12 +26,12 @@ services:
         condition: service_healthy
     volumes:
       - ./src:/app/src        # live reload during development
-    command: ["uvicorn", "memoryweave.main:app",
+    command: ["uvicorn", "persistag.main:app",
               "--host", "0.0.0.0", "--port", "8005",
               "--workers", "1", "--reload", "--reload-exclude", "logs/*"]
     restart: unless-stopped
 
-  # ── MemoryWeave UI ──────────────────────────────────────────
+  # ── PersisTag UI ──────────────────────────────────────────
   # Usage: docker compose --profile db --profile app up -d
   ui:
     profiles: [app]
@@ -40,13 +40,13 @@ services:
     ports:
       - "5173:5173"
     environment:
-      VITE_API_BASE: http://memoryweave:8005
+      VITE_API_BASE: http://persistag:8005
     volumes:
       - ./ui:/app
       - /app/node_modules
     command: ["sh", "-c", "npm install && npm run dev -- --host 0.0.0.0"]
     depends_on:
-      - memoryweave
+      - persistag
     restart: unless-stopped
 
   # ── PostgreSQL ──────────────────────────────────────────────
@@ -57,14 +57,14 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: memoryweave
+      POSTGRES_DB: persistag
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
       - ./deploy/postgres-init:/docker-entrypoint-initdb.d
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d memoryweave"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d persistag"]
       interval: 5s
       timeout: 5s
       retries: 10

@@ -1,16 +1,16 @@
-{{- include "memoryweave.validate" . }}
+{{- include "persistag.validate" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "memoryweave.fullname" . }}
+  name: {{ include "persistag.fullname" . }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "memoryweave.labels" . | nindent 4 }}
+    {{- include "persistag.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
   selector:
     matchLabels:
-      {{- include "memoryweave.selectorLabels" . | nindent 6 }}
+      {{- include "persistag.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       annotations:
@@ -20,7 +20,7 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
       labels:
-        {{- include "memoryweave.selectorLabels" . | nindent 8 }}
+        {{- include "persistag.selectorLabels" . | nindent 8 }}
         {{- with .Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -29,12 +29,12 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      serviceAccountName: {{ include "memoryweave.serviceAccountName" . }}
+      serviceAccountName: {{ include "persistag.serviceAccountName" . }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
 
       containers:
-        - name: memoryweave
+        - name: persistag
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
@@ -47,41 +47,41 @@ spec:
 
           envFrom:
             - configMapRef:
-                name: {{ include "memoryweave.fullname" . }}-config
+                name: {{ include "persistag.fullname" . }}-config
 
           env:
-            - name: MEMORYWEAVE_STORAGE__POSTGRES__DSN
+            - name: PERSISTAG_STORAGE__POSTGRES__DSN
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "memoryweave.secretName" . }}
-                  key: MEMORYWEAVE_STORAGE__POSTGRES__DSN
+                  name: {{ include "persistag.secretName" . }}
+                  key: PERSISTAG_STORAGE__POSTGRES__DSN
 
-            - name: MEMORYWEAVE_AUTH__API_KEYS
+            - name: PERSISTAG_AUTH__API_KEYS
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "memoryweave.secretName" . }}
-                  key: MEMORYWEAVE_AUTH__API_KEYS
+                  name: {{ include "persistag.secretName" . }}
+                  key: PERSISTAG_AUTH__API_KEYS
 
-            - name: MEMORYWEAVE_EMBEDDING__API_KEY
+            - name: PERSISTAG_EMBEDDING__API_KEY
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "memoryweave.secretName" . }}
-                  key: MEMORYWEAVE_EMBEDDING__API_KEY
+                  name: {{ include "persistag.secretName" . }}
+                  key: PERSISTAG_EMBEDDING__API_KEY
 
             {{- if .Values.secrets.qdrantApiKey }}
-            - name: MEMORYWEAVE_STORAGE__QDRANT__API_KEY
+            - name: PERSISTAG_STORAGE__QDRANT__API_KEY
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "memoryweave.secretName" . }}
-                  key: MEMORYWEAVE_STORAGE__QDRANT__API_KEY
+                  name: {{ include "persistag.secretName" . }}
+                  key: PERSISTAG_STORAGE__QDRANT__API_KEY
             {{- end }}
 
             {{- if .Values.secrets.pipelineLlmApiKey }}
-            - name: MEMORYWEAVE_PIPELINE_LLM__API_KEY
+            - name: PERSISTAG_PIPELINE_LLM__API_KEY
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "memoryweave.secretName" . }}
-                  key: MEMORYWEAVE_PIPELINE_LLM__API_KEY
+                  name: {{ include "persistag.secretName" . }}
+                  key: PERSISTAG_PIPELINE_LLM__API_KEY
             {{- end }}
 
           livenessProbe:

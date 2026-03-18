@@ -11,7 +11,7 @@ from typing import Any, Literal
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
-from memoryweave.mcp.server import (
+from persistag.mcp.server import (
     AppContext,
     dispatch,
     list_tools,
@@ -27,7 +27,7 @@ from memoryweave.mcp.server import (
     tool_tag_merge,
     tool_tag_rename,
 )
-from memoryweave.models import (
+from persistag.models import (
     ClarificationQuestion,
     IngestionJob,
     MemoryRecord,

@@ -5,10 +5,10 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "memoryweave.postgresName" . }}
+  name: {{ include "persistag.postgresName" . }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "memoryweave.labels" . | nindent 4 }}
+    {{- include "persistag.labels" . | nindent 4 }}
     app.kubernetes.io/component: postgres
 spec:
   type: ClusterIP
@@ -19,28 +19,28 @@ spec:
       targetPort: 5432
       protocol: TCP
   selector:
-    {{- include "memoryweave.selectorLabels" . | nindent 4 }}
+    {{- include "persistag.selectorLabels" . | nindent 4 }}
     app.kubernetes.io/component: postgres
 ---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: {{ include "memoryweave.postgresName" . }}
+  name: {{ include "persistag.postgresName" . }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "memoryweave.labels" . | nindent 4 }}
+    {{- include "persistag.labels" . | nindent 4 }}
     app.kubernetes.io/component: postgres
 spec:
-  serviceName: {{ include "memoryweave.postgresName" . }}
+  serviceName: {{ include "persistag.postgresName" . }}
   replicas: 1
   selector:
     matchLabels:
-      {{- include "memoryweave.selectorLabels" . | nindent 6 }}
+      {{- include "persistag.selectorLabels" . | nindent 6 }}
       app.kubernetes.io/component: postgres
   template:
     metadata:
       labels:
-        {{- include "memoryweave.selectorLabels" . | nindent 8 }}
+        {{- include "persistag.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: postgres
     spec:
       securityContext:
@@ -63,7 +63,7 @@ spec:
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "memoryweave.secretName" . }}
+                  name: {{ include "persistag.secretName" . }}
                   key: POSTGRES_PASSWORD
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
@@ -88,7 +88,7 @@ spec:
       volumes:
         - name: init-sql
           configMap:
-            name: {{ include "memoryweave.postgresName" . }}-init
+            name: {{ include "persistag.postgresName" . }}-init
   {{- if .Values.postgres.persistence.enabled }}
   volumeClaimTemplates:
     - metadata:

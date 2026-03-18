@@ -11,13 +11,13 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
-from memoryweave.models import (
+from persistag.models import (
     MemoryRecord,
     MemoryScope,
     MemoryType,
     RetrieveFilters,
 )
-from memoryweave.services.retrieval import RetrievalService
+from persistag.services.retrieval import RetrievalService
 
 
 # ─────────────────────────────────────────────────────────────

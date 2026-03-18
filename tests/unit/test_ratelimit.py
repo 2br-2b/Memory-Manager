@@ -7,7 +7,7 @@ from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from memoryweave.ratelimit import RateLimitMiddleware, TokenBucket
+from persistag.ratelimit import RateLimitMiddleware, TokenBucket
 
 
 # ── TokenBucket unit tests ────────────────────────────────────────────────

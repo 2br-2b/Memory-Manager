@@ -2,10 +2,10 @@
 Pipeline LLM provider.
 
 Uses LiteLLM to route to any supported model. This is used ONLY for
-MemoryWeave's internal pipeline work (extraction, tagging, contradiction
+PersisTag's internal pipeline work (extraction, tagging, contradiction
 detection, consolidation). It is NOT the host LLM.
 
-Supported model strings (set via MEMORYWEAVE_PIPELINE_LLM__MODEL):
+Supported model strings (set via PERSISTAG_PIPELINE_LLM__MODEL):
     ollama/llama3.1:8b
     ollama/llama3.2:3b
     openai/gpt-4o-mini
@@ -28,8 +28,8 @@ from typing import Any, cast
 import litellm
 from litellm import ModelResponse
 
-from memoryweave.config import PipelineLLMSettings
-from memoryweave.llm.mcp_registry import PipelineMCPRegistry
+from persistag.config import PipelineLLMSettings
+from persistag.llm.mcp_registry import PipelineMCPRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +80,7 @@ async def _call_acompletion(**kwargs: Any) -> ModelResponse:
 
 class PipelineLLMProvider:
     """
-    Wraps LiteLLM for MemoryWeave's internal pipeline calls.
+    Wraps LiteLLM for PersisTag's internal pipeline calls.
     All methods return parsed Python objects (not raw strings).
 
     When a ``PipelineMCPRegistry`` is attached and MCP tools are available for
@@ -200,7 +200,7 @@ class PipelineLLMProvider:
         LLM continues until it emits a final structured response with no
         further tool calls (or the max-rounds limit is reached).
         """
-        from memoryweave.llm.mcp_registry import ToolDefinition
+        from persistag.llm.mcp_registry import ToolDefinition
 
         assert self._mcp_registry is not None  # guaranteed by caller
 

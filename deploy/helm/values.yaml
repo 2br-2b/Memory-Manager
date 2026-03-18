@@ -1,10 +1,10 @@
-# ── MemoryWeave Helm values ───────────────────────────────────────────────
+# ── PersisTag Helm values ───────────────────────────────────────────────
 # All values here are defaults. Override per-environment with:
-#   helm upgrade --install memoryweave ./deploy/helm -f my-values.yaml
+#   helm upgrade --install persistag ./deploy/helm -f my-values.yaml
 
 # ── Image ────────────────────────────────────────────────────────────────
 image:
-  repository: memoryweave
+  repository: persistag
   tag: "0.1.0"
   pullPolicy: IfNotPresent
 
@@ -31,7 +31,7 @@ podAnnotations:
 
 podLabels: {}
 
-# ── Security context (MemoryWeave app pod) ───────────────────────────────
+# ── Security context (PersisTag app pod) ───────────────────────────────
 podSecurityContext:
   fsGroup: 1000
 
@@ -56,7 +56,7 @@ ingress:
   className:
   annotations: {}
   hosts:
-    - host: memoryweave.example.com
+    - host: persistag.example.com
       paths:
         - path: /
           pathType: Prefix
@@ -117,7 +117,7 @@ extraVolumeMounts:
   - name: tmp
     mountPath: /tmp
 
-# ── MemoryWeave application config ───────────────────────────────────────
+# ── PersisTag application config ───────────────────────────────────────
 config:
   pipelineLlm:
     model: "ollama/mistral:7b-instruct"
@@ -155,7 +155,7 @@ config:
   auth:
     # Default: "none" — no authentication required. Suitable for clusters where
     # access is controlled at the network/ingress layer. Set to "api_key" or
-    # "proxy" to enable MemoryWeave-level auth.
+    # "proxy" to enable PersisTag-level auth.
     # WARNING: enabling api_key mode without setting secrets.apiKeys will cause
     # all requests to be rejected. See secrets.apiKeys below.
     mode: "none"
@@ -169,7 +169,7 @@ config:
     traceLlmCalls: "false"
 
   qdrant:
-    collectionPrefix: "mw_"
+    collectionPrefix: "pt_"
 
 # ── Secrets (sensitive values) ───────────────────────────────────────────
 # Set existingSecret to reference an externally managed Secret (Vault, ESO,
@@ -179,11 +179,11 @@ existingSecret:
 
 secrets:
   # Postgres DSN — required.
-  postgresDsn: "postgresql://memoryweave:memoryweave@memoryweave-postgres:5432/memoryweave"
+  postgresDsn: "postgresql://persistag:persistag@persistag-postgres:5432/persistag"
 
   # Master API keys (comma-separated). REQUIRED — must be changed from the
   # placeholder value. Helm will refuse to render if this is left as-is.
-  # Use 'mw-' prefix, e.g. mw-<long-random-string>.
+  # Use 'pt-' prefix, e.g. pt-<long-random-string>.
   apiKeys: "CHANGEME"
 
   # Qdrant API key — leave blank if Qdrant has no auth.
@@ -201,10 +201,10 @@ secrets:
 postgres:
   enabled: true
   image: "postgres:18"
-  database: memoryweave
-  username: memoryweave
+  database: persistag
+  username: persistag
   # Change before any network-accessible deployment.
-  password: "memoryweave-pg-password"
+  password: "persistag-pg-password"
   podSecurityContext:
     fsGroup: 999          # postgres group
   securityContext:

@@ -12,8 +12,8 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # Pull DSN from environment if not set in alembic.ini
-dsn = os.environ.get("MEMORYWEAVE_STORAGE__POSTGRES__DSN",
-                     "postgresql://postgres:postgres@localhost:5432/memoryweave")
+dsn = os.environ.get("PERSISTAG_STORAGE__POSTGRES__DSN",
+                     "postgresql://postgres:postgres@localhost:5432/persistag")
 # asyncpg DSN → sync DSN for alembic
 sync_dsn = dsn.replace("postgresql+asyncpg://", "postgresql://").replace(
     "postgresql://", "postgresql+psycopg2://"

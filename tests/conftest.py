@@ -16,13 +16,13 @@ import pytest
 import pytest_asyncio
 
 if TYPE_CHECKING:
-    from memoryweave.config import Settings
-    from memoryweave.processing.sparse import BM25SparseEncoder
-    from memoryweave.services.ingestion import IngestionService
-    from memoryweave.services.retrieval import RetrievalService
-    from memoryweave.storage.postgres import PostgresStore
-    from memoryweave.storage.qdrant import QdrantStore
-    from memoryweave.storage.tag_cache import TagCache
+    from persistag.config import Settings
+    from persistag.processing.sparse import BM25SparseEncoder
+    from persistag.services.ingestion import IngestionService
+    from persistag.services.retrieval import RetrievalService
+    from persistag.storage.postgres import PostgresStore
+    from persistag.storage.qdrant import QdrantStore
+    from persistag.storage.tag_cache import TagCache
     from tests.fixtures.stub_llm import StubLLMProvider
 
 
@@ -56,7 +56,7 @@ def stub_llm() -> StubLLMProvider:
 
 @pytest.fixture
 def bm25_encoder() -> BM25SparseEncoder:
-    from memoryweave.processing.sparse import BM25SparseEncoder
+    from persistag.processing.sparse import BM25SparseEncoder
     return BM25SparseEncoder()
 
 
@@ -64,13 +64,13 @@ def bm25_encoder() -> BM25SparseEncoder:
 def _reset_settings_cache() -> None:
     """Reset the get_settings() singleton before each test so that env-var
     mutations in one test cannot leak into another via the cached instance."""
-    import memoryweave.config as _cfg
+    import persistag.config as _cfg
     _cfg._settings = None
 
 
 @pytest.fixture
 def settings() -> Settings:
-    from memoryweave.config import Settings
+    from persistag.config import Settings
     return Settings()
 
 
@@ -80,7 +80,7 @@ def settings() -> Settings:
 
 @pytest_asyncio.fixture
 async def postgres(settings: Settings) -> AsyncGenerator[PostgresStore, None]:
-    from memoryweave.storage.postgres import PostgresStore
+    from persistag.storage.postgres import PostgresStore
     store = PostgresStore(settings.storage.postgres)
     await store.connect()
     yield store
@@ -89,8 +89,8 @@ async def postgres(settings: Settings) -> AsyncGenerator[PostgresStore, None]:
 
 @pytest_asyncio.fixture
 async def qdrant(settings: Settings) -> AsyncGenerator[QdrantStore, None]:
-    from memoryweave.processing.embedding import make_embedding_provider
-    from memoryweave.storage.qdrant import QdrantStore
+    from persistag.processing.embedding import make_embedding_provider
+    from persistag.storage.qdrant import QdrantStore
     embedder = make_embedding_provider(settings.embedding)
     store = QdrantStore(settings.storage.qdrant, embedder.dimension)
     await store.connect()
@@ -100,7 +100,7 @@ async def qdrant(settings: Settings) -> AsyncGenerator[QdrantStore, None]:
 
 @pytest_asyncio.fixture
 async def tag_cache(postgres: PostgresStore) -> TagCache:
-    from memoryweave.storage.tag_cache import TagCache
+    from persistag.storage.tag_cache import TagCache
     cache = TagCache(ttl_seconds=5)
     cache.set_loader(postgres.load_full_tag_tree)
     return cache
@@ -114,9 +114,9 @@ async def ingestion_service(
     stub_llm: StubLLMProvider,
     tag_cache: TagCache,
 ) -> IngestionService:
-    from memoryweave.processing.embedding import make_embedding_provider
-    from memoryweave.processing.sparse import BM25SparseEncoder
-    from memoryweave.services.ingestion import IngestionService
+    from persistag.processing.embedding import make_embedding_provider
+    from persistag.processing.sparse import BM25SparseEncoder
+    from persistag.services.ingestion import IngestionService
 
     embedder = make_embedding_provider(settings.embedding)
     encoder = BM25SparseEncoder()
@@ -138,10 +138,10 @@ async def retrieval_service(
     postgres: PostgresStore,
     qdrant: QdrantStore,
 ) -> RetrievalService:
-    from memoryweave.processing.embedding import make_embedding_provider
-    from memoryweave.processing.reranker import CrossEncoderReranker
-    from memoryweave.processing.sparse import BM25SparseEncoder
-    from memoryweave.services.retrieval import RetrievalService
+    from persistag.processing.embedding import make_embedding_provider
+    from persistag.processing.reranker import CrossEncoderReranker
+    from persistag.processing.sparse import BM25SparseEncoder
+    from persistag.services.retrieval import RetrievalService
 
     embedder = make_embedding_provider(settings.embedding)
     encoder = BM25SparseEncoder()

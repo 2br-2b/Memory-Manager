@@ -35,18 +35,18 @@ FROM python:3.13-slim AS runtime
 
 WORKDIR /app
 
-RUN useradd -m -u 1000 memoryweave
+RUN useradd -m -u 1000 persistag
 
 # Copy venv and cached models from build stage
-COPY --chown=memoryweave --from=python-deps /app/.venv ./.venv
-COPY --chown=memoryweave --from=python-deps /app/.cache/huggingface /app/.cache/huggingface
+COPY --chown=persistag --from=python-deps /app/.venv ./.venv
+COPY --chown=persistag --from=python-deps /app/.cache/huggingface /app/.cache/huggingface
 
 # Copy application source
-COPY --chown=memoryweave src/ ./src/
-COPY --chown=memoryweave migrations/ ./migrations/
-COPY --chown=memoryweave alembic.ini ./
+COPY --chown=persistag src/ ./src/
+COPY --chown=persistag migrations/ ./migrations/
+COPY --chown=persistag alembic.ini ./
 
-USER memoryweave
+USER persistag
 
 EXPOSE 8005
 
@@ -58,8 +58,8 @@ ENV PYTHONPATH="/app/src"
 ENV HF_HOME=/app/.cache/huggingface
 
 # Production: 1 worker (background tasks run inside the single process)
-# For dev with live reload, use: uvicorn memoryweave.main:app --reload --workers 1
-CMD ["uvicorn", "memoryweave.main:app", \
+# For dev with live reload, use: uvicorn persistag.main:app --reload --workers 1
+CMD ["uvicorn", "persistag.main:app", \
      "--host", "0.0.0.0", \
      "--port", "8005", \
      "--workers", "1", \

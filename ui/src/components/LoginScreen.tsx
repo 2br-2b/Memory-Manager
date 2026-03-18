@@ -23,7 +23,7 @@ export default function LoginScreen({ onLogin, error }: LoginScreenProps) {
           <div className="flex justify-center">
             <KeyRound className="w-10 h-10 text-brand-400" />
           </div>
-          <h1 className="text-xl font-semibold text-gray-100">MemoryWeave</h1>
+          <h1 className="text-xl font-semibold text-gray-100">PersisTag</h1>
           <p className="text-sm text-gray-500">Enter your API key to continue</p>
         </div>
 
@@ -36,7 +36,7 @@ export default function LoginScreen({ onLogin, error }: LoginScreenProps) {
               type="password"
               value={value}
               onChange={(e) => setValue(e.target.value)}
-              placeholder="mw-..."
+              placeholder="pt-..."
               autoFocus
               className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2.5 text-sm text-gray-100 placeholder-gray-600 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
             />
@@ -57,7 +57,7 @@ export default function LoginScreen({ onLogin, error }: LoginScreenProps) {
         </form>
 
         <p className="text-center text-xs text-gray-600">
-          Use the master key from <code className="text-gray-500">MEMORYWEAVE_AUTH__API_KEYS</code> in your{" "}
+          Use the master key from <code className="text-gray-500">PERSISTAG_AUTH__API_KEYS</code> in your{" "}
           <code className="text-gray-500">.env</code> to sign in.
           Generate per-user keys from the dashboard afterwards.
         </p>

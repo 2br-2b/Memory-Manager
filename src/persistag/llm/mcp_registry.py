@@ -19,7 +19,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.types import Tool as MCPTool
 
-from memoryweave.config import PipelineMCPServerConfig, PipelineMCPSettings
+from persistag.config import PipelineMCPServerConfig, PipelineMCPSettings
 
 logger = logging.getLogger(__name__)
 

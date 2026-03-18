@@ -1,21 +1,21 @@
 """
-MemoryWeave configuration.
+PersisTag configuration.
 
 All settings can be overridden via environment variables using the prefix
-MEMORYWEAVE_ and double-underscores for nesting.
+PERSISTAG_ and double-underscores for nesting.
 
 Examples:
-    MEMORYWEAVE_STORAGE__POSTGRES__DSN=postgresql://...
-    MEMORYWEAVE_PIPELINE_LLM__MODEL=ollama/llama3.1:8b
-    MEMORYWEAVE_EMBEDDING__MODEL=nomic-embed-text
+    PERSISTAG_STORAGE__POSTGRES__DSN=postgresql://...
+    PERSISTAG_PIPELINE_LLM__MODEL=ollama/llama3.1:8b
+    PERSISTAG_EMBEDDING__MODEL=nomic-embed-text
 """
 from __future__ import annotations
 
 from enum import StrEnum
 from typing import Optional
 
-from memoryweave.auth import AuthMode
-from memoryweave.models import ContradictionStrategy
+from persistag.auth import AuthMode
+from persistag.models import ContradictionStrategy
 from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -36,27 +36,27 @@ class LogFormat(StrEnum):
 
 
 class PostgresSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_STORAGE__POSTGRES__")
-    dsn: str = "postgresql://postgres:postgres@localhost:5432/memoryweave"
+    model_config = SettingsConfigDict(env_prefix="PERSISTAG_STORAGE__POSTGRES__")
+    dsn: str = "postgresql://postgres:postgres@localhost:5432/persistag"
     pool_size: int = 10
 
 
 class QdrantSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_STORAGE__QDRANT__")
+    model_config = SettingsConfigDict(env_prefix="PERSISTAG_STORAGE__QDRANT__")
     url: str = "http://localhost:6333"
     api_key: Optional[str] = None
-    collection_prefix: str = "mw_"
+    collection_prefix: str = "pt_"
 
 
 class StorageSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_STORAGE__")
+    model_config = SettingsConfigDict(env_prefix="PERSISTAG_STORAGE__")
     postgres: PostgresSettings = Field(default_factory=PostgresSettings)
     qdrant: QdrantSettings = Field(default_factory=QdrantSettings)
 
 
 class PipelineLLMSettings(BaseSettings):
     """
-    LLM used internally by MemoryWeave's pipeline for extraction, tagging,
+    LLM used internally by PersisTag's pipeline for extraction, tagging,
     contradiction detection, and consolidation. NOT the host LLM.
 
     Uses LiteLLM — set model in LiteLLM format:
@@ -68,7 +68,7 @@ class PipelineLLMSettings(BaseSettings):
 
     See: https://docs.litellm.ai/docs/providers
     """
-    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_PIPELINE_LLM__")
+    model_config = SettingsConfigDict(env_prefix="PERSISTAG_PIPELINE_LLM__")
 
     model: str = "ollama/mistral:7b-instruct"
     api_base: Optional[str] = "http://localhost:11434"  # For Ollama; None for cloud providers
@@ -84,7 +84,7 @@ class EmbeddingSettings(BaseSettings):
     Uses the OpenAI-compatible /v1/embeddings endpoint.
     For Ollama: set base_url to http://ollama:11434/v1
     """
-    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_EMBEDDING__")
+    model_config = SettingsConfigDict(env_prefix="PERSISTAG_EMBEDDING__")
 
     provider: EmbeddingProviderType = EmbeddingProviderType.OPENAI_COMPAT
     base_url: str = "http://localhost:11434/v1"
@@ -96,7 +96,7 @@ class EmbeddingSettings(BaseSettings):
 
 
 class RerankerSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_RERANKER__")
+    model_config = SettingsConfigDict(env_prefix="PERSISTAG_RERANKER__")
 
     enabled: bool = True
     model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
@@ -104,7 +104,7 @@ class RerankerSettings(BaseSettings):
 
 
 class IngestionSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_INGESTION__")
+    model_config = SettingsConfigDict(env_prefix="PERSISTAG_INGESTION__")
 
     entropy_threshold: float = 0.35
     max_facts_per_turn: int = 10
@@ -114,7 +114,7 @@ class IngestionSettings(BaseSettings):
 
 
 class RetrievalSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_RETRIEVAL__")
+    model_config = SettingsConfigDict(env_prefix="PERSISTAG_RETRIEVAL__")
 
     default_top_k: int = 10
     recall_candidates: int = 20
@@ -126,7 +126,7 @@ class RetrievalSettings(BaseSettings):
 
 
 class TagSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_TAGS__")
+    model_config = SettingsConfigDict(env_prefix="PERSISTAG_TAGS__")
 
     max_depth: int = 5
     cache_ttl_seconds: int = 60
@@ -139,7 +139,7 @@ class ConsolidationSettings(BaseSettings):
     Set cron to "disabled" to skip the built-in scheduler entirely
     (e.g. when driven by an external cron system or Kubernetes CronJob).
     """
-    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_CONSOLIDATION__")
+    model_config = SettingsConfigDict(env_prefix="PERSISTAG_CONSOLIDATION__")
 
     cron: str = "0 3 * * *"
     split_threshold: int = 150
@@ -165,11 +165,11 @@ class PipelineMCPSettings(BaseSettings):
     """
     MCP tool plugins that the pipeline LLM can call during its own AI procedures.
 
-    Set via MEMORYWEAVE_PIPELINE_MCP_TOOLS as a JSON array:
+    Set via PERSISTAG_PIPELINE_MCP_TOOLS as a JSON array:
         [{"name": "brave_search", "command": "npx", "args": [...],
           "env": {}, "available_in_stages": ["reflection"]}]
     """
-    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_PIPELINE_MCP__")
+    model_config = SettingsConfigDict(env_prefix="PERSISTAG_PIPELINE_MCP__")
 
     tools: list[PipelineMCPServerConfig] = Field(default_factory=lambda: [])
     tool_call_max_rounds: int = 10
@@ -182,7 +182,7 @@ class AuthSettings(BaseSettings):
     in .env.example, we store these two fields as str and expose them as list
     properties so all call sites continue to work unchanged.
     """
-    model_config = SettingsConfigDict(env_prefix="MEMORYWEAVE_AUTH__")
+    model_config = SettingsConfigDict(env_prefix="PERSISTAG_AUTH__")
 
     mode: AuthMode = AuthMode.NONE
     # pydantic-settings ≥2.13 requires list fields to be JSON-encoded in env.
@@ -214,7 +214,7 @@ class AuthSettings(BaseSettings):
     def model_post_init(self, __context: object) -> None:
         if self.mode == "proxy" and self.proxy_header is None:
             raise ValueError(
-                "MEMORYWEAVE_AUTH__PROXY_HEADER is required when MEMORYWEAVE_AUTH__MODE=proxy"
+                "PERSISTAG_AUTH__PROXY_HEADER is required when PERSISTAG_AUTH__MODE=proxy"
             )
 
 
@@ -226,7 +226,7 @@ class LoggingSettings(BaseModel):
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="MEMORYWEAVE_",
+        env_prefix="PERSISTAG_",
         env_nested_delimiter="__",
     )
 

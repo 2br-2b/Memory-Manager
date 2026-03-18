@@ -1,5 +1,5 @@
 """
-All LLM prompt templates used by the MemoryWeave pipeline.
+All LLM prompt templates used by the PersisTag pipeline.
 
 Keeping prompts in one module makes them easy to audit, version, and tune.
 """

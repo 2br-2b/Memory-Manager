@@ -1,1 +1,0 @@
-"""MemoryWeave MCP server package."""

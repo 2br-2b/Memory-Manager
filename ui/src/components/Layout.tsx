@@ -69,7 +69,7 @@ export default function Layout() {
         <div className="flex items-center gap-2 px-4 py-5 border-b border-gray-800">
           <LayoutDashboard className="w-5 h-5 text-brand-400" />
           <span className="font-semibold text-gray-100 tracking-tight">
-            MemoryWeave
+            PersisTag
           </span>
         </div>
 

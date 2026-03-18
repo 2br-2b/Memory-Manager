@@ -27,9 +27,9 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Optional, cast
 from uuid import UUID
 
-from memoryweave.config import ConsolidationSettings
-from memoryweave.llm.base import LLMProvider
-from memoryweave.models import (
+from persistag.config import ConsolidationSettings
+from persistag.llm.base import LLMProvider
+from persistag.models import (
     ClarificationQuestion,
     MemoryFilterStatus,
     MemoryRecord,
@@ -40,8 +40,8 @@ from memoryweave.models import (
     SourceType,
     TagNode,
 )
-from memoryweave.processing.embedding import EmbeddingProvider
-from memoryweave.processing.prompts import (
+from persistag.processing.embedding import EmbeddingProvider
+from persistag.processing.prompts import (
     AUTO_ANSWER_SYSTEM,
     AUTO_ANSWER_USER,
     CONTRADICTION_SYSTEM,
@@ -56,13 +56,13 @@ from memoryweave.processing.prompts import (
     TAG_SPLIT_USER,
     contradiction_user,
 )
-from memoryweave.storage.postgres import PostgresStore
-from memoryweave.storage.tag_cache import TagCache
+from persistag.storage.postgres import PostgresStore
+from persistag.storage.tag_cache import TagCache
 
 if TYPE_CHECKING:
-    from memoryweave.llm.mcp_registry import PipelineMCPRegistry
-    from memoryweave.storage.qdrant import QdrantStore
-    from memoryweave.processing.sparse import BM25SparseEncoder
+    from persistag.llm.mcp_registry import PipelineMCPRegistry
+    from persistag.storage.qdrant import QdrantStore
+    from persistag.processing.sparse import BM25SparseEncoder
 
 logger = logging.getLogger(__name__)
 
@@ -432,7 +432,7 @@ class ConsolidationService:
                                 old_id, memory.id,
                             )
                     # Mark as checked regardless of outcome
-                    from memoryweave.models import MemoryPatch
+                    from persistag.models import MemoryPatch
                     await self.postgres.patch_memory(
                         memory.id,
                         MemoryPatch(tags=memory.tags),  # no-op update triggers contradiction_checked flag

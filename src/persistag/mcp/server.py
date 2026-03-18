@@ -1,11 +1,11 @@
 """
-MemoryWeave MCP server — built with FastMCP.
+PersisTag MCP server — built with FastMCP.
 
 Runs as a subprocess over stdio:
-    python -m memoryweave.mcp.server
+    python -m persistag.mcp.server
 
 Any MCP-compatible host (Claude Desktop, Claude Code, Cursor, N8n) connects
-identically. All 14 tools are exposed. The server reads MEMORYWEAVE_* env vars
+identically. All 14 tools are exposed. The server reads PERSISTAG_* env vars
 and connects directly to Postgres + Qdrant (no FastAPI HTTP layer).
 """
 from __future__ import annotations
@@ -20,10 +20,10 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import Tool
 
-from memoryweave.config import get_settings
-from memoryweave.llm.pipeline import PipelineLLMProvider
-from memoryweave.migrations import run_migrations
-from memoryweave.models import (
+from persistag.config import get_settings
+from persistag.llm.pipeline import PipelineLLMProvider
+from persistag.migrations import run_migrations
+from persistag.models import (
     IngestTurnRequest,
     JobStatus,
     MemoryFilterStatus,
@@ -33,19 +33,19 @@ from memoryweave.models import (
     RetrieveFilters,
     TurnRole,
 )
-from memoryweave.processing.embedding import make_embedding_provider
-from memoryweave.processing.reranker import CrossEncoderReranker
-from memoryweave.processing.sparse import BM25SparseEncoder
-from memoryweave.services.ingestion import IngestionService
-from memoryweave.services.retrieval import RetrievalService
-from memoryweave.storage.postgres import PostgresStore
-from memoryweave.storage.qdrant import QdrantStore
-from memoryweave.storage.tag_cache import TagCache
+from persistag.processing.embedding import make_embedding_provider
+from persistag.processing.reranker import CrossEncoderReranker
+from persistag.processing.sparse import BM25SparseEncoder
+from persistag.services.ingestion import IngestionService
+from persistag.services.retrieval import RetrievalService
+from persistag.storage.postgres import PostgresStore
+from persistag.storage.qdrant import QdrantStore
+from persistag.storage.tag_cache import TagCache
 
-logger = logging.getLogger("memoryweave.mcp")
+logger = logging.getLogger("persistag.mcp")
 
 mcp = FastMCP(
-    "memoryweave",
+    "persistag",
     streamable_http_path="/sse",
     transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
 )
@@ -84,7 +84,7 @@ async def _get_ctx() -> AppContext:
             format="%(asctime)s %(name)s %(levelname)s %(message)s",
             stream=sys.stderr,  # keep stdout clean for MCP protocol
         )
-        logger.info("MemoryWeave MCP server starting")
+        logger.info("PersisTag MCP server starting")
 
         await run_migrations(settings.storage.postgres.dsn)
 
@@ -134,7 +134,7 @@ async def _get_ctx() -> AppContext:
         ctx.ingestion_service = ingestion_service
         ctx.retrieval_service = retrieval_service
         _ctx = ctx
-        logger.info("MemoryWeave MCP server ready")
+        logger.info("PersisTag MCP server ready")
         return _ctx
 
 

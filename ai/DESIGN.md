@@ -1,4 +1,4 @@
-# MemoryWeave — System Design Specification
+# PersisTag — System Design Specification
 
 **Version:** 0.6
 **Status:** Stages 1–5a complete. Remaining: Helm chart, K8s manifests.
@@ -8,7 +8,7 @@
 
 ## 1. Overview
 
-MemoryWeave is a self-contained long-term memory service for LLM agents. It is built in stages:
+PersisTag is a self-contained long-term memory service for LLM agents. It is built in stages:
 
 - **Stage 1 + 1b (complete):** Core storage + ingestion pipeline + retrieval + data model hardening (enums, users table, clarification questions, bi-temporal schema, protected tag subtrees, coreference context) + minimal FastAPI test interface
 - **Stage 2 (next):** MCP server — any MCP-compatible host (Claude, N8n, OpenClaw, Cursor) connects without per-service integration work
@@ -17,7 +17,7 @@ MemoryWeave is a self-contained long-term memory service for LLM agents. It is b
 
 The system stores memories in **Qdrant** (vector + sparse search) and **PostgreSQL** (relational metadata, tag ontology, episodic log, temporal records, job queue). There is no Redis dependency.
 
-**Primary interface (Stage 2 onwards): MCP.** Any MCP-compatible LLM host connects without custom integration work. MemoryWeave uses its own internal **pipeline LLM** (configured via LiteLLM) for background work: extraction, tagging, and contradiction detection. The pipeline LLM is entirely separate from the host LLM.
+**Primary interface (Stage 2 onwards): MCP.** Any MCP-compatible LLM host connects without custom integration work. PersisTag uses its own internal **pipeline LLM** (configured via LiteLLM) for background work: extraction, tagging, and contradiction detection. The pipeline LLM is entirely separate from the host LLM.
 
 ### Design Goals
 
@@ -33,23 +33,23 @@ The system stores memories in **Qdrant** (vector + sparse search) and **PostgreS
 
 ### Why Dedicated Postgres and Qdrant (Not Shared Cluster Instances)
 
-Both are deployed as dedicated instances within the MemoryWeave Helm release rather than reusing existing cluster databases. The reasons:
+Both are deployed as dedicated instances within the PersisTag Helm release rather than reusing existing cluster databases. The reasons:
 
-- **Resource isolation:** MemoryWeave's nightly consolidation job does full table scans and batch writes. Running this against a shared Postgres would spike I/O and compete for connections with Nextcloud, N8n, and other services.
+- **Resource isolation:** PersisTag's nightly consolidation job does full table scans and batch writes. Running this against a shared Postgres would spike I/O and compete for connections with Nextcloud, N8n, and other services.
 - **Schema ownership:** Alembic migrations need to own the full schema. Running migrations against a shared database risks interference with other services' tables.
-- **Independent tuning:** The Postgres instance can be tuned specifically for MemoryWeave's workload (larger `work_mem` for sort-heavy queries, `maintenance_work_mem` for indexing) without affecting other services.
+- **Independent tuning:** The Postgres instance can be tuned specifically for PersisTag's workload (larger `work_mem` for sort-heavy queries, `maintenance_work_mem` for indexing) without affecting other services.
 - **Independent backup:** Memory data can be snapshotted and restored independently.
-- **Simpler operations:** Bringing MemoryWeave down for maintenance has no side-effects on other services.
+- **Simpler operations:** Bringing PersisTag down for maintenance has no side-effects on other services.
 
 The overhead is negligible — Postgres at this scale idles at ~100–150MB RAM.
 
 ### Why No Redis
 
-Redis was originally considered for tag caching, dedup locking, and the job queue. Since all three backing stores are now dedicated infrastructure for MemoryWeave only, Redis adds a third service dependency without earning it:
+Redis was originally considered for tag caching, dedup locking, and the job queue. Since all three backing stores are now dedicated infrastructure for PersisTag only, Redis adds a third service dependency without earning it:
 
 - **Tag cache:** An in-process TTL cache (module-level dict + timestamp) is sufficient. The tag tree changes rarely (only during ingestion tag creation and nightly consolidation). Multiple pods have independent caches that converge within one TTL window. Acceptable inconsistency window.
 - **Dedup lock:** Postgres advisory locks (`pg_try_advisory_lock`) provide the same coordination guarantee without a separate service.
-- **Job queue:** Postgres `SELECT ... FOR UPDATE SKIP LOCKED` is purpose-built for this pattern and handles MemoryWeave's ingestion volume (personal assistant workload, not high-throughput pipeline) with room to spare. Polling interval of 500ms adds negligible load.
+- **Job queue:** Postgres `SELECT ... FOR UPDATE SKIP LOCKED` is purpose-built for this pattern and handles PersisTag's ingestion volume (personal assistant workload, not high-throughput pipeline) with room to spare. Polling interval of 500ms adds negligible load.
 - **IDF table:** Stored in Postgres as a `bm25_idf` table, updated by the consolidation job.
 
 ---
@@ -61,7 +61,7 @@ Redis was originally considered for tag caching, dedup locking, and the job queu
        │  calls MCP tools
        ▼
 ┌─────────────────────────────────────────────────────────────┐
-│                        MemoryWeave                          │
+│                        PersisTag                          │
 │                                                             │
 │  ┌─────────────────────────────────────────────────────┐   │
 │  │  MCP Server (Stage 2)                               │   │
@@ -205,7 +205,7 @@ class MemoryRecord:
     # Temporal (bi-temporal model)
     t_valid_start: datetime   # When the fact became true in the world
     t_valid_end: Optional[datetime]   # None = still valid
-    t_system_created: datetime        # When MemoryWeave learned this
+    t_system_created: datetime        # When PersisTag learned this
     t_system_invalidated: Optional[datetime]  # None = still in system
 
     # Scoring
@@ -364,7 +364,7 @@ class IngestionJob:
 
 ### 3.7 Users Table
 
-`user_id` is a foreign key everywhere. The `users` table is minimal — MemoryWeave is not an auth system.
+`user_id` is a foreign key everywhere. The `users` table is minimal — PersisTag is not an auth system.
 
 ```sql
 CREATE TABLE users (
@@ -379,12 +379,12 @@ CREATE TABLE users (
 
     -- Per-user question settings (NULL = use global default from config)
     -- max_active_questions: max pending+presented questions at any one time
-    max_active_questions  INT,     -- NULL → MEMORYWEAVE_CONSOLIDATION__MAX_ACTIVE_QUESTIONS
+    max_active_questions  INT,     -- NULL → PERSISTAG_CONSOLIDATION__MAX_ACTIVE_QUESTIONS
     -- question_stale_days: presented but unanswered questions are dismissed after this many days
     --   (only for NORMAL and LOW priority; CRITICAL questions are never auto-dismissed)
-    question_stale_days   INT,     -- NULL → MEMORYWEAVE_CONSOLIDATION__QUESTION_STALE_DAYS
+    question_stale_days   INT,     -- NULL → PERSISTAG_CONSOLIDATION__QUESTION_STALE_DAYS
     -- max_question_length: max character length for a generated question string
-    max_question_length   INT      -- NULL → MEMORYWEAVE_CONSOLIDATION__MAX_QUESTION_LENGTH
+    max_question_length   INT      -- NULL → PERSISTAG_CONSOLIDATION__MAX_QUESTION_LENGTH
 );
 ```
 
@@ -396,7 +396,7 @@ Per-user overrides are settable via `PATCH /api/v1/admin/user/{user_id}/settings
 
 ## 4. Pipeline LLM (LiteLLM)
 
-MemoryWeave uses **LiteLLM** for all internal pipeline LLM calls (extraction, tagging, contradiction detection, consolidation). This is completely separate from the host LLM used by MCP clients.
+PersisTag uses **LiteLLM** for all internal pipeline LLM calls (extraction, tagging, contradiction detection, consolidation). This is completely separate from the host LLM used by MCP clients.
 
 ### 4.1 Configuration
 
@@ -404,22 +404,22 @@ Set a single environment variable with a LiteLLM model string:
 
 ```bash
 # Local (Ollama — recommended for homelab)
-MEMORYWEAVE_PIPELINE_LLM__MODEL=ollama/mistral:7b-instruct
-MEMORYWEAVE_PIPELINE_LLM__API_BASE=http://ollama:11434
+PERSISTAG_PIPELINE_LLM__MODEL=ollama/mistral:7b-instruct
+PERSISTAG_PIPELINE_LLM__API_BASE=http://ollama:11434
 
 # OpenAI
-MEMORYWEAVE_PIPELINE_LLM__MODEL=openai/gpt-4o-mini
+PERSISTAG_PIPELINE_LLM__MODEL=openai/gpt-4o-mini
 # (set OPENAI_API_KEY in environment)
 
 # Anthropic
-MEMORYWEAVE_PIPELINE_LLM__MODEL=anthropic/claude-haiku-4-5
+PERSISTAG_PIPELINE_LLM__MODEL=anthropic/claude-haiku-4-5
 # (set ANTHROPIC_API_KEY in environment)
 
 # Groq (fast, cheap, good for pipeline tasks)
-MEMORYWEAVE_PIPELINE_LLM__MODEL=groq/llama-3.1-8b-instant
+PERSISTAG_PIPELINE_LLM__MODEL=groq/llama-3.1-8b-instant
 
 # OpenRouter
-MEMORYWEAVE_PIPELINE_LLM__MODEL=openrouter/meta-llama/llama-3.1-8b-instruct
+PERSISTAG_PIPELINE_LLM__MODEL=openrouter/meta-llama/llama-3.1-8b-instruct
 ```
 
 LiteLLM supports 100+ providers. See https://docs.litellm.ai/docs/providers for the full list.
@@ -458,7 +458,7 @@ The pipeline LLM can be extended with **MCP tool plugins** — external MCP serv
 ### 4b.1 Use Cases
 
 - **Web verification during reflection**: when the derivation pass generates a hypothesis (e.g. "User may work at Acme Corp"), the pipeline can call a web search MCP to check if the company exists and fill in details.
-- **Note ingestion**: a notes MCP server can push content directly to MemoryWeave's pipeline for extraction, with `source_type=NOTE`.
+- **Note ingestion**: a notes MCP server can push content directly to PersisTag's pipeline for extraction, with `source_type=NOTE`.
 - **Calendar / time awareness**: a calendar MCP can provide upcoming events that the pipeline can use to anchor relative date expressions during extraction.
 
 ### 4b.2 Configuration
@@ -467,7 +467,7 @@ Pipeline MCP plugins are configured as a JSON list of MCP server definitions. Ea
 
 ```bash
 # JSON array of MCP server definitions available to the pipeline LLM
-MEMORYWEAVE_PIPELINE_MCP_TOOLS='[
+PERSISTAG_PIPELINE_MCP_TOOLS='[
   {
     "name": "brave_search",
     "command": "npx",
@@ -770,7 +770,7 @@ Both dense and sparse searches run as a single Qdrant prefetch call with server-
 
 ```python
 results = await qdrant.query_points(
-    collection_name=f"mw_memories_{user_id}",
+    collection_name=f"pt_memories_{user_id}",
     prefetch=[
         Prefetch(query=dense_embedding, using="dense", filter=qdrant_filter, limit=20),
         Prefetch(query=sparse_bm25_vector, using="sparse", filter=qdrant_filter, limit=20),
@@ -960,7 +960,7 @@ After any merge, run the **contradiction check pass** on all memories that were 
 
 4. **Attempt auto-answer via pipeline MCP** — if `auto_answerable=True` and a matching pipeline MCP tool is configured (e.g. a question about a company's existence → `brave_search`), call the tool and store the result as a `status=auto_answered` question. No user interaction needed.
 
-5. **Respect per-user question limits** — only emit new questions if `active_question_count < user.max_active_questions` (falling back to `MEMORYWEAVE_CONSOLIDATION__MAX_ACTIVE_QUESTIONS`). When at the limit, only CRITICAL questions displace existing LOW/NORMAL questions.
+5. **Respect per-user question limits** — only emit new questions if `active_question_count < user.max_active_questions` (falling back to `PERSISTAG_CONSOLIDATION__MAX_ACTIVE_QUESTIONS`). When at the limit, only CRITICAL questions displace existing LOW/NORMAL questions.
 
 6. **Set priority** — `CRITICAL` for contradictions and missing identity; `NORMAL` for project/relationship ambiguity; `LOW` for derived hypotheses.
 
@@ -984,8 +984,8 @@ This prevents the question queue from accumulating unanswered low-value question
 |---|---|
 | `t_valid_start` | When the fact became true in the world |
 | `t_valid_end` | When the fact stopped being true (NULL = still valid) |
-| `t_system_created` | When MemoryWeave first recorded this |
-| `t_system_invalidated` | When MemoryWeave stopped treating it as current |
+| `t_system_created` | When PersisTag first recorded this |
+| `t_system_invalidated` | When PersisTag stopped treating it as current |
 
 Default retrieval filters to world-valid facts (`t_valid_end IS NULL`). Point-in-time queries retrieve historical states using a `valid_at` filter.
 
@@ -1165,7 +1165,7 @@ GET    /ui/*                            React SPA (served via StaticFiles)
 
 ## 9b. MCP Server (Stage 2)
 
-The MCP server is the primary integration interface for LLM hosts. It runs as a separate process using **stdio transport** — the host spawns MemoryWeave's MCP process and communicates over stdin/stdout. Any MCP-compatible host (Claude Desktop, N8n MCP node, Cursor, OpenClaw, custom agents) connects identically.
+The MCP server is the primary integration interface for LLM hosts. It runs as a separate process using **stdio transport** — the host spawns PersisTag's MCP process and communicates over stdin/stdout. Any MCP-compatible host (Claude Desktop, N8n MCP node, Cursor, OpenClaw, custom agents) connects identically.
 
 ### 9b.1 Tools
 
@@ -1405,8 +1405,8 @@ The MCP server runs as a separate process from the FastAPI service. It connects 
 Host (Claude / N8n / Cursor)
   │  spawns process
   ▼
-python -m memoryweave.mcp.server
-  │  reads MEMORYWEAVE_* env vars
+python -m persistag.mcp.server
+  │  reads PERSISTAG_* env vars
   │  connects to Postgres + Qdrant
   │  instantiates IngestionService + RetrievalService
   │  serves MCP protocol over stdin/stdout
@@ -1416,14 +1416,14 @@ Claude Desktop config (`~/.claude/claude_desktop_config.json`):
 ```json
 {
   "mcpServers": {
-    "memoryweave": {
+    "persistag": {
       "command": "python",
-      "args": ["-m", "memoryweave.mcp.server"],
+      "args": ["-m", "persistag.mcp.server"],
       "env": {
-        "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://postgres:postgres@localhost:5432/memoryweave",
-        "MEMORYWEAVE_STORAGE__QDRANT__URL": "http://localhost:6333",
-        "MEMORYWEAVE_PIPELINE_LLM__MODEL": "ollama/mistral:7b-instruct",
-        "MEMORYWEAVE_EMBEDDING__BASE_URL": "http://localhost:11434/v1"
+        "PERSISTAG_STORAGE__POSTGRES__DSN": "postgresql://postgres:postgres@localhost:5432/persistag",
+        "PERSISTAG_STORAGE__QDRANT__URL": "http://localhost:6333",
+        "PERSISTAG_PIPELINE_LLM__MODEL": "ollama/mistral:7b-instruct",
+        "PERSISTAG_EMBEDDING__BASE_URL": "http://localhost:11434/v1"
       }
     }
   }
@@ -1435,7 +1435,7 @@ Claude Desktop config (`~/.claude/claude_desktop_config.json`):
 Paste this into the agent's system prompt. The key is framing retrieval as the agent's *own interest* in giving good answers, not as a rule to follow — this is more reliable than "you must call this before every response."
 
 ```
-You have access to a long-term memory system through the memoryweave MCP tools.
+You have access to a long-term memory system through the persistag MCP tools.
 
 SESSION START: Call memory_context(user_id, session_id) once at the start of every
 session. This returns your baseline context: pinned facts, recent high-importance
@@ -1481,9 +1481,9 @@ For guaranteed pre-response retrieval, some hosts support tool injection (automa
 
 ### 9b.4a External MCP Tool Integration
 
-MemoryWeave can capture memories that originate from other MCP tools the agent has access to (web search, note readers, file systems, calendars, etc.). No special integration is needed — the agent simply passes `source_mcp_tool` when calling `remember_turn` or `memory_store`.
+PersisTag can capture memories that originate from other MCP tools the agent has access to (web search, note readers, file systems, calendars, etc.). No special integration is needed — the agent simply passes `source_mcp_tool` when calling `remember_turn` or `memory_store`.
 
-Example: an agent that has both MemoryWeave and `brave_search` connected:
+Example: an agent that has both PersisTag and `brave_search` connected:
 ```
 User: "What's the latest on the Rust 2024 edition?"
 Agent: calls brave_search → gets results
@@ -1495,11 +1495,11 @@ Agent: responds to user
 
 The resulting memory has `source_type=MCP_TOOL`, `source_mcp_tool="brave_search"`, and is auto-tagged `source.web-search`. Future queries against `source.web-search` find this memory alongside anything from other web tools.
 
-The MemoryWeave pipeline LLM itself does not call external MCP tools. All pipeline work (extraction, tagging, contradiction detection) runs against local models or the configured `MEMORYWEAVE_PIPELINE_LLM`. External tool data enters the system only when the host agent explicitly passes it via `remember_turn` or `memory_store`.
+The PersisTag pipeline LLM itself does not call external MCP tools. All pipeline work (extraction, tagging, contradiction detection) runs against local models or the configured `PERSISTAG_PIPELINE_LLM`. External tool data enters the system only when the host agent explicitly passes it via `remember_turn` or `memory_store`.
 
 ### 9b.5 Integration Patterns
 
-There are two fundamentally different ways an AI host can use MemoryWeave. Both are supported and both are valid — the right choice depends on what the host allows.
+There are two fundamentally different ways an AI host can use PersisTag. Both are supported and both are valid — the right choice depends on what the host allows.
 
 ---
 
@@ -1583,7 +1583,7 @@ The description is intentionally explicit: "call this for every turn" removes th
 
 #### Tool description philosophy
 
-The reliability of Pattern B depends heavily on how tool descriptions are written. Principles applied throughout MemoryWeave's MCP tool definitions:
+The reliability of Pattern B depends heavily on how tool descriptions are written. Principles applied throughout PersisTag's MCP tool definitions:
 
 - **State when, not just what.** "Call this before responding to any substantive question" is more reliable than "Retrieves memories."
 - **Remove discretion for routine calls.** `remember_turn` says "call this for every turn" rather than "call when something seems worth remembering." Discretion invites skipping.
@@ -1603,14 +1603,14 @@ Both use the same MCP config file. The MCP server runs as a subprocess over stdi
 ```json
 {
   "mcpServers": {
-    "memoryweave": {
+    "persistag": {
       "command": "python",
-      "args": ["-m", "memoryweave.mcp.server"],
+      "args": ["-m", "persistag.mcp.server"],
       "env": {
-        "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://postgres:postgres@localhost:5432/memoryweave",
-        "MEMORYWEAVE_STORAGE__QDRANT__URL": "http://localhost:6333",
-        "MEMORYWEAVE_PIPELINE_LLM__MODEL": "ollama/mistral:7b-instruct",
-        "MEMORYWEAVE_EMBEDDING__BASE_URL": "http://localhost:11434/v1"
+        "PERSISTAG_STORAGE__POSTGRES__DSN": "postgresql://postgres:postgres@localhost:5432/persistag",
+        "PERSISTAG_STORAGE__QDRANT__URL": "http://localhost:6333",
+        "PERSISTAG_PIPELINE_LLM__MODEL": "ollama/mistral:7b-instruct",
+        "PERSISTAG_EMBEDDING__BASE_URL": "http://localhost:11434/v1"
       }
     }
   }
@@ -1626,12 +1626,12 @@ For Claude Code specifically: add `remember_turn` calls at the start and end of 
 Add to Cursor's MCP settings (`Cursor Settings → MCP`):
 ```json
 {
-  "memoryweave": {
+  "persistag": {
     "command": "python",
-    "args": ["-m", "memoryweave.mcp.server"],
+    "args": ["-m", "persistag.mcp.server"],
     "env": {
-      "MEMORYWEAVE_STORAGE__POSTGRES__DSN": "postgresql://postgres:postgres@localhost:5432/memoryweave",
-      "MEMORYWEAVE_STORAGE__QDRANT__URL": "http://localhost:6333"
+      "PERSISTAG_STORAGE__POSTGRES__DSN": "postgresql://postgres:postgres@localhost:5432/persistag",
+      "PERSISTAG_STORAGE__QDRANT__URL": "http://localhost:6333"
     }
   }
 }
@@ -1641,7 +1641,7 @@ Add the system prompt from §9b.3 to `.cursorrules` or the Cursor system prompt 
 
 #### N8n
 
-Use Pattern A (middleware) via N8n HTTP Request nodes — no MCP needed. Alternatively, when N8n's MCP node is available, point it at the MemoryWeave MCP server URL.
+Use Pattern A (middleware) via N8n HTTP Request nodes — no MCP needed. Alternatively, when N8n's MCP node is available, point it at the PersisTag MCP server URL.
 
 Recommended N8n workflow structure:
 ```
@@ -1685,81 +1685,81 @@ Both are exposed as MCP tools and REST endpoints. The episodic log is stored in 
 
 ## 11. Configuration
 
-All settings are environment-variable driven using the prefix `MEMORYWEAVE_` with double-underscores for nesting. No config file is required.
+All settings are environment-variable driven using the prefix `PERSISTAG_` with double-underscores for nesting. No config file is required.
 
 ```bash
 # ── Pipeline LLM (LiteLLM model string) ──────────────────────────────────────
-MEMORYWEAVE_PIPELINE_LLM__MODEL=ollama/mistral:7b-instruct
-MEMORYWEAVE_PIPELINE_LLM__API_BASE=http://ollama:11434   # omit for cloud providers
-MEMORYWEAVE_PIPELINE_LLM__API_KEY=                       # omit for Ollama
-MEMORYWEAVE_PIPELINE_LLM__TIMEOUT_SECONDS=60
-MEMORYWEAVE_PIPELINE_LLM__TEMPERATURE=0.1
+PERSISTAG_PIPELINE_LLM__MODEL=ollama/mistral:7b-instruct
+PERSISTAG_PIPELINE_LLM__API_BASE=http://ollama:11434   # omit for cloud providers
+PERSISTAG_PIPELINE_LLM__API_KEY=                       # omit for Ollama
+PERSISTAG_PIPELINE_LLM__TIMEOUT_SECONDS=60
+PERSISTAG_PIPELINE_LLM__TEMPERATURE=0.1
 
 # ── Embedding model ───────────────────────────────────────────────────────────
-MEMORYWEAVE_EMBEDDING__PROVIDER=openai_compat            # or sentence_transformers
-MEMORYWEAVE_EMBEDDING__BASE_URL=http://ollama:11434/v1
-MEMORYWEAVE_EMBEDDING__API_KEY=none
-MEMORYWEAVE_EMBEDDING__MODEL=nomic-embed-text
-MEMORYWEAVE_EMBEDDING__DIMENSION=768
-MEMORYWEAVE_EMBEDDING__BATCH_SIZE=32
+PERSISTAG_EMBEDDING__PROVIDER=openai_compat            # or sentence_transformers
+PERSISTAG_EMBEDDING__BASE_URL=http://ollama:11434/v1
+PERSISTAG_EMBEDDING__API_KEY=none
+PERSISTAG_EMBEDDING__MODEL=nomic-embed-text
+PERSISTAG_EMBEDDING__DIMENSION=768
+PERSISTAG_EMBEDDING__BATCH_SIZE=32
 
 # ── Storage ───────────────────────────────────────────────────────────────────
-MEMORYWEAVE_STORAGE__POSTGRES__DSN=postgresql://postgres:postgres@postgres:5432/memoryweave
-MEMORYWEAVE_STORAGE__POSTGRES__POOL_SIZE=10
-MEMORYWEAVE_STORAGE__QDRANT__URL=http://qdrant:6333
-MEMORYWEAVE_STORAGE__QDRANT__API_KEY=                    # omit for local Qdrant
-MEMORYWEAVE_STORAGE__QDRANT__COLLECTION_PREFIX=mw_
+PERSISTAG_STORAGE__POSTGRES__DSN=postgresql://postgres:postgres@postgres:5432/persistag
+PERSISTAG_STORAGE__POSTGRES__POOL_SIZE=10
+PERSISTAG_STORAGE__QDRANT__URL=http://qdrant:6333
+PERSISTAG_STORAGE__QDRANT__API_KEY=                    # omit for local Qdrant
+PERSISTAG_STORAGE__QDRANT__COLLECTION_PREFIX=pt_
 
 # ── Reranker ──────────────────────────────────────────────────────────────────
-MEMORYWEAVE_RERANKER__ENABLED=true
-MEMORYWEAVE_RERANKER__MODEL=cross-encoder/ms-marco-MiniLM-L-6-v2
-MEMORYWEAVE_RERANKER__DEVICE=cpu
+PERSISTAG_RERANKER__ENABLED=true
+PERSISTAG_RERANKER__MODEL=cross-encoder/ms-marco-MiniLM-L-6-v2
+PERSISTAG_RERANKER__DEVICE=cpu
 
 # ── Ingestion ─────────────────────────────────────────────────────────────────
-MEMORYWEAVE_INGESTION__ENTROPY_THRESHOLD=0.35
-MEMORYWEAVE_INGESTION__MAX_FACTS_PER_TURN=10
-MEMORYWEAVE_INGESTION__CONTRADICTION_STRATEGY=invalidate_old  # or flag_conflict, keep_both
-MEMORYWEAVE_INGESTION__ASYNC_WORKERS=4
-MEMORYWEAVE_INGESTION__QUEUE_POLL_INTERVAL_MS=500
+PERSISTAG_INGESTION__ENTROPY_THRESHOLD=0.35
+PERSISTAG_INGESTION__MAX_FACTS_PER_TURN=10
+PERSISTAG_INGESTION__CONTRADICTION_STRATEGY=invalidate_old  # or flag_conflict, keep_both
+PERSISTAG_INGESTION__ASYNC_WORKERS=4
+PERSISTAG_INGESTION__QUEUE_POLL_INTERVAL_MS=500
 
 # ── Retrieval ─────────────────────────────────────────────────────────────────
-MEMORYWEAVE_RETRIEVAL__DEFAULT_TOP_K=10
-MEMORYWEAVE_RETRIEVAL__RECALL_CANDIDATES=20
-MEMORYWEAVE_RETRIEVAL__TEMPORAL_DECAY_FACTOR=0.999       # per-hour, half-life ~29 days
-MEMORYWEAVE_RETRIEVAL__RERANK_BY_DEFAULT=true
-MEMORYWEAVE_RETRIEVAL__MMR_ENABLED=true
-MEMORYWEAVE_RETRIEVAL__MMR_LAMBDA=0.7                    # 0=diversity, 1=relevance
+PERSISTAG_RETRIEVAL__DEFAULT_TOP_K=10
+PERSISTAG_RETRIEVAL__RECALL_CANDIDATES=20
+PERSISTAG_RETRIEVAL__TEMPORAL_DECAY_FACTOR=0.999       # per-hour, half-life ~29 days
+PERSISTAG_RETRIEVAL__RERANK_BY_DEFAULT=true
+PERSISTAG_RETRIEVAL__MMR_ENABLED=true
+PERSISTAG_RETRIEVAL__MMR_LAMBDA=0.7                    # 0=diversity, 1=relevance
 
 # ── Tags ──────────────────────────────────────────────────────────────────────
-MEMORYWEAVE_TAGS__MAX_DEPTH=5
-MEMORYWEAVE_TAGS__CACHE_TTL_SECONDS=60
+PERSISTAG_TAGS__MAX_DEPTH=5
+PERSISTAG_TAGS__CACHE_TTL_SECONDS=60
 
 # ── Consolidation ─────────────────────────────────────────────────────────────
 # Standard cron expression for the nightly consolidation job.
 # Set to "disabled" (or leave empty) to disable the built-in scheduler entirely
 # — useful when an external system (Kubernetes CronJob, n8n, etc.) calls
 # POST /api/v1/admin/consolidate on its own schedule.
-MEMORYWEAVE_CONSOLIDATION__CRON=0 3 * * *              # standard cron — 3 AM daily
-# MEMORYWEAVE_CONSOLIDATION__CRON=disabled             # set to "disabled" for external scheduling
-MEMORYWEAVE_CONSOLIDATION__SPLIT_THRESHOLD=150         # tag memory count before split is considered
-MEMORYWEAVE_CONSOLIDATION__MERGE_SIMILARITY_THRESHOLD=0.92
-MEMORYWEAVE_CONSOLIDATION__REFLECTION_IMPORTANCE_THRESHOLD=150
-MEMORYWEAVE_CONSOLIDATION__STALE_SESSION_HOURS=24      # expire SESSION-scoped memories after N hours
-MEMORYWEAVE_CONSOLIDATION__MAX_QUESTIONS_PER_RUN=20    # max new questions generated per consolidation run
+PERSISTAG_CONSOLIDATION__CRON=0 3 * * *              # standard cron — 3 AM daily
+# PERSISTAG_CONSOLIDATION__CRON=disabled             # set to "disabled" for external scheduling
+PERSISTAG_CONSOLIDATION__SPLIT_THRESHOLD=150         # tag memory count before split is considered
+PERSISTAG_CONSOLIDATION__MERGE_SIMILARITY_THRESHOLD=0.92
+PERSISTAG_CONSOLIDATION__REFLECTION_IMPORTANCE_THRESHOLD=150
+PERSISTAG_CONSOLIDATION__STALE_SESSION_HOURS=24      # expire SESSION-scoped memories after N hours
+PERSISTAG_CONSOLIDATION__MAX_QUESTIONS_PER_RUN=20    # max new questions generated per consolidation run
 
 # Question limits — all are per-user defaults; individual users can override via PATCH /api/v1/admin/user/{id}/settings
-MEMORYWEAVE_CONSOLIDATION__MAX_ACTIVE_QUESTIONS=10     # max pending+presented questions per user
-MEMORYWEAVE_CONSOLIDATION__QUESTION_STALE_DAYS=7       # days before a presented+unanswered NORMAL/LOW question is dismissed
-MEMORYWEAVE_CONSOLIDATION__MAX_QUESTION_LENGTH=500     # max character length of a generated question string
+PERSISTAG_CONSOLIDATION__MAX_ACTIVE_QUESTIONS=10     # max pending+presented questions per user
+PERSISTAG_CONSOLIDATION__QUESTION_STALE_DAYS=7       # days before a presented+unanswered NORMAL/LOW question is dismissed
+PERSISTAG_CONSOLIDATION__MAX_QUESTION_LENGTH=500     # max character length of a generated question string
 
 # ── Auth ──────────────────────────────────────────────────────────────────────
-MEMORYWEAVE_AUTH__MODE=none                              # or api_key
-MEMORYWEAVE_AUTH__API_KEYS=your-key-here                 # comma-separated if multiple
+PERSISTAG_AUTH__MODE=none                              # or api_key
+PERSISTAG_AUTH__API_KEYS=your-key-here                 # comma-separated if multiple
 
 # ── Logging ───────────────────────────────────────────────────────────────────
-MEMORYWEAVE_LOGGING__LEVEL=INFO
-MEMORYWEAVE_LOGGING__FORMAT=text                         # or json
-MEMORYWEAVE_LOGGING__TRACE_LLM_CALLS=false               # logs full prompts — verbose, may contain PII
+PERSISTAG_LOGGING__LEVEL=INFO
+PERSISTAG_LOGGING__FORMAT=text                         # or json
+PERSISTAG_LOGGING__TRACE_LLM_CALLS=false               # logs full prompts — verbose, may contain PII
 ```
 
 The Pydantic settings model (`config.py`) maps all of the above to typed Python objects with validation. The `Settings` class is instantiated once at startup and passed via dependency injection.
@@ -1770,8 +1770,8 @@ The Pydantic settings model (`config.py`) maps all of the above to typed Python 
 Structure as actually built in Stage 1. Stages 2–4 additions shown in comments.
 
 ```
-memoryweave/
-├── src/memoryweave/
+persistag/
+├── src/persistag/
 │   ├── __init__.py
 │   ├── main.py              FastAPI app — all routes inline (Stage 1)
 │   ├── config.py            Pydantic settings (env-var driven, LiteLLM model string)
@@ -1884,8 +1884,8 @@ COPY --from=python-deps /root/.cache/huggingface /root/.cache/huggingface
 COPY src/ ./src/
 COPY migrations/ ./migrations/
 
-RUN useradd -m -u 1000 memoryweave && chown -R memoryweave /app
-USER memoryweave
+RUN useradd -m -u 1000 persistag && chown -R persistag /app
+USER persistag
 
 EXPOSE 8005
 
@@ -1898,7 +1898,7 @@ ENV PYTHONPATH="/app/src"
 # Single worker — background async tasks (ingestion workers, resync task,
 # NOTIFY listener) run inside this process. Multiple uvicorn workers would
 # each spawn their own task set and compete on the job queue.
-CMD ["uvicorn", "memoryweave.main:app", \
+CMD ["uvicorn", "persistag.main:app", \
      "--host", "0.0.0.0", "--port", "8005", "--workers", "1", "--loop", "uvloop"]
 ```
 
@@ -1906,7 +1906,7 @@ The docker-compose dev override adds `--reload` for live code reloading:
 
 ```yaml
 # in docker-compose.yml (dev)
-command: ["uvicorn", "memoryweave.main:app",
+command: ["uvicorn", "persistag.main:app",
           "--host", "0.0.0.0", "--port", "8005", "--workers", "1", "--reload"]
 volumes:
   - ./src:/app/src
@@ -1922,24 +1922,24 @@ Two backing stores only: Postgres and Qdrant. No Redis.
 
 services:
 
-  # ── MemoryWeave API ─────────────────────────────────────────
-  memoryweave:
+  # ── PersisTag API ─────────────────────────────────────────
+  persistag:
     build:
       context: ..
       dockerfile: Dockerfile
     ports:
       - "8005:8005"
     environment:
-      MEMORYWEAVE_STORAGE__QDRANT__URL: http://qdrant:6333
-      MEMORYWEAVE_STORAGE__POSTGRES__DSN: postgresql://postgres:postgres@postgres:5432/memoryweave
-      MEMORYWEAVE_PIPELINE_LLM__MODEL: ollama/mistral:7b-instruct
-      MEMORYWEAVE_PIPELINE_LLM__API_BASE: http://ollama:11434
-            MEMORYWEAVE_EMBEDDING__BASE_URL: http://ollama:11434/v1
-      MEMORYWEAVE_EMBEDDING__MODEL: nomic-embed-text
-      MEMORYWEAVE_EMBEDDING__DIMENSION: "768"
-      MEMORYWEAVE_AUTH__MODE: none
-      MEMORYWEAVE_LOGGING__LEVEL: DEBUG
-      MEMORYWEAVE_LOGGING__TRACE_LLM_CALLS: "true"
+      PERSISTAG_STORAGE__QDRANT__URL: http://qdrant:6333
+      PERSISTAG_STORAGE__POSTGRES__DSN: postgresql://postgres:postgres@postgres:5432/persistag
+      PERSISTAG_PIPELINE_LLM__MODEL: ollama/mistral:7b-instruct
+      PERSISTAG_PIPELINE_LLM__API_BASE: http://ollama:11434
+            PERSISTAG_EMBEDDING__BASE_URL: http://ollama:11434/v1
+      PERSISTAG_EMBEDDING__MODEL: nomic-embed-text
+      PERSISTAG_EMBEDDING__DIMENSION: "768"
+      PERSISTAG_AUTH__MODE: none
+      PERSISTAG_LOGGING__LEVEL: DEBUG
+      PERSISTAG_LOGGING__TRACE_LLM_CALLS: "true"
     depends_on:
       postgres:
         condition: service_healthy
@@ -1951,7 +1951,7 @@ services:
 
   # ── UI Dev Server (Vite HMR) ────────────────────────────────
   # Only needed during frontend development.
-  # In production the built UI is served by memoryweave itself.
+  # In production the built UI is served by persistag itself.
   # Usage: docker compose --profile ui-dev up
   ui-dev:
     profiles: [ui-dev]
@@ -1966,22 +1966,22 @@ services:
     environment:
       VITE_API_BASE: http://localhost:8005
     depends_on:
-      - memoryweave
+      - persistag
 
   # ── PostgreSQL (dedicated, plain image) ─────────────────────
   postgres:
     image: postgres:16
     environment:
-      POSTGRES_USER: mw
-      POSTGRES_PASSWORD: mwpassword
-      POSTGRES_DB: memoryweave
+      POSTGRES_USER: pt
+      POSTGRES_PASSWORD: ptpassword
+      POSTGRES_DB: persistag
     ports:
       - "5432:5432"              # Non-standard host port avoids conflicts
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./postgres-init:/docker-entrypoint-initdb.d
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U mw -d memoryweave"]
+      test: ["CMD-SHELL", "pg_isready -U pt -d persistag"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -2040,12 +2040,12 @@ CREATE EXTENSION IF NOT EXISTS "pg_trgm";
 # Override LLM provider to test mode. Extend with:
 # docker compose -f docker-compose.yml -f docker-compose.test.yml up
 services:
-  memoryweave:
+  persistag:
     environment:
-      MEMORYWEAVE_PIPELINE_LLM__MODEL: ollama/mistral:7b-instruct
-      MEMORYWEAVE_RERANKER__ENABLED: "false"
-      MEMORYWEAVE_LOGGING__LEVEL: WARNING
-      MEMORYWEAVE_AUTH__MODE: none
+      PERSISTAG_PIPELINE_LLM__MODEL: ollama/mistral:7b-instruct
+      PERSISTAG_RERANKER__ENABLED: "false"
+      PERSISTAG_LOGGING__LEVEL: WARNING
+      PERSISTAG_AUTH__MODE: none
 ```
 
 ---
@@ -2325,7 +2325,7 @@ async def with_dedup_lock(self, user_id: str, session_id: str,
 
 ```python
 async def ensure_collection(self, user_id: str) -> None:
-    collection_name = f"mw_memories_{user_id}"
+    collection_name = f"pt_memories_{user_id}"
     try:
         await self.client.get_collection(collection_name)
         return
@@ -2656,7 +2656,7 @@ Enforced at three independent layers:
 
 1. **API layer:** `user_id` is a required field in all request bodies. It is never inferred from the auth token — tokens are service-level credentials.
 2. **Postgres layer:** All queries include `WHERE user_id = $1`. The `PostgresStore` methods accept `user_id` as a required parameter; there is no path to query without it.
-3. **Qdrant layer:** Per-user collections (`mw_memories_{user_id}`). The `QdrantStore` constructs the collection name from `user_id` and a mandatory `user_id` payload filter is applied to every query.
+3. **Qdrant layer:** Per-user collections (`pt_memories_{user_id}`). The `QdrantStore` constructs the collection name from `user_id` and a mandatory `user_id` payload filter is applied to every query.
 
 ### 19.3 GDPR Deletion
 
@@ -2664,7 +2664,7 @@ Enforced at three independent layers:
 DELETE /api/v1/admin/user/{user_id}
 ```
 
-1. Delete Qdrant collection `mw_memories_{user_id}` entirely
+1. Delete Qdrant collection `pt_memories_{user_id}` entirely
 2. Delete all rows in `memory_records`, `episodic_log`, `ingestion_jobs` where `user_id = {user_id}`
 3. Tag nodes are not deleted (shared vocabulary)
 4. Returns counts of deleted records
@@ -2689,7 +2689,7 @@ All logs are JSON via `structlog`. Standard fields on every entry:
   "tags": ["person.preferences.food", "context.location.current"],
   "latency_ms": 1240,
   "llm_tokens": 847,
-  "service": "memoryweave",
+  "service": "persistag",
   "version": "0.1.0"
 }
 ```
@@ -2700,18 +2700,18 @@ LLM call tracing (`LOGGING__TRACE_LLM_CALLS=true`) logs full prompts/responses a
 
 **Status: Implemented** — `GET /metrics` (public, no auth required). Uses `prometheus-client`.
 
-Metrics defined in `src/memoryweave/metrics.py`:
+Metrics defined in `src/persistag/metrics.py`:
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `memoryweave_ingestion_turns_total` | Counter | `user_id` | Turns submitted via POST /api/v1/ingest/turn |
-| `memoryweave_ingestion_facts_total` | Counter | `user_id` | Facts extracted and stored by the pipeline |
-| `memoryweave_ingestion_duration_seconds` | Histogram | — | End-to-end ingestion job latency |
-| `memoryweave_retrieval_duration_seconds` | Histogram | — | Full retrieval pipeline latency (embed+search+rerank+MMR) |
-| `memoryweave_retrieval_results_total` | Counter | `user_id` | Total memory records returned by retrieval |
-| `memoryweave_job_queue_depth` | Gauge | — | Pending jobs in Postgres queue (refreshed on /metrics scrape) |
-| `memoryweave_embedding_cache_hits_total` | Counter | — | LRU embedding cache hits |
-| `memoryweave_embedding_cache_misses_total` | Counter | — | LRU embedding cache misses |
+| `persistag_ingestion_turns_total` | Counter | `user_id` | Turns submitted via POST /api/v1/ingest/turn |
+| `persistag_ingestion_facts_total` | Counter | `user_id` | Facts extracted and stored by the pipeline |
+| `persistag_ingestion_duration_seconds` | Histogram | — | End-to-end ingestion job latency |
+| `persistag_retrieval_duration_seconds` | Histogram | — | Full retrieval pipeline latency (embed+search+rerank+MMR) |
+| `persistag_retrieval_results_total` | Counter | `user_id` | Total memory records returned by retrieval |
+| `persistag_job_queue_depth` | Gauge | — | Pending jobs in Postgres queue (refreshed on /metrics scrape) |
+| `persistag_embedding_cache_hits_total` | Counter | — | LRU embedding cache hits |
+| `persistag_embedding_cache_misses_total` | Counter | — | LRU embedding cache misses |
 
 Instrumented in `main.py` (ingest/retrieve routes) and `jobs/worker.py` (pipeline latency + facts).
 
@@ -2761,7 +2761,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "memoryweave"
+name = "persistag"
 version = "0.1.0"
 description = "LLM-agnostic long-term memory service"
 requires-python = ">=3.12"
@@ -2777,7 +2777,7 @@ dependencies = [
     "pydantic-settings>=2.6",
 
     # LLM routing — supports Ollama, OpenAI, Anthropic, Gemini, Groq, OpenRouter, etc.
-    # Configure with MEMORYWEAVE_PIPELINE_LLM__MODEL=ollama/mistral:7b-instruct
+    # Configure with PERSISTAG_PIPELINE_LLM__MODEL=ollama/mistral:7b-instruct
     "litellm>=1.49",
 
     # Async HTTP
@@ -2830,7 +2830,7 @@ line-length = 100
 target-version = "py312"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/memoryweave"]
+packages = ["src/persistag"]
 ```
 ---
 
@@ -2840,7 +2840,7 @@ packages = ["src/memoryweave"]
 
 ```yaml
 apiVersion: v2
-name: memoryweave
+name: persistag
 description: LLM-agnostic long-term memory service
 type: application
 version: 0.1.0
@@ -2858,7 +2858,7 @@ Postgres is provided as a bundled StatefulSet (plain `postgres:17` image) inside
 ```yaml
 # Revised Chart.yaml — no external Postgres subchart
 apiVersion: v2
-name: memoryweave
+name: persistag
 description: LLM-agnostic long-term memory service
 type: application
 version: 0.1.0
@@ -2879,7 +2879,7 @@ Postgres and Redis (eliminated) are managed directly via templates in this chart
 replicaCount: 2
 
 image:
-  repository: ghcr.io/yourorg/memoryweave
+  repository: ghcr.io/yourorg/persistag
   pullPolicy: IfNotPresent
   tag: ""  # Defaults to .Chart.AppVersion
 
@@ -2892,7 +2892,7 @@ ingress:
   className: ""
   annotations: {}
   hosts:
-    - host: memoryweave.local
+    - host: persistag.local
       paths:
         - path: /
           pathType: Prefix
@@ -2978,8 +2978,8 @@ postgres:
       cpu: 1000m
       memory: 1Gi
   # Connection details used by the app configmap
-  database: memoryweave
-  user: mw
+  database: persistag
+  user: pt
 
 consolidationJob:
   enabled: true
@@ -3014,21 +3014,21 @@ affinity: {}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: {{ include "memoryweave.fullname" . }}-postgres
+  name: {{ include "persistag.fullname" . }}-postgres
   labels:
-    {{- include "memoryweave.labels" . | nindent 4 }}
+    {{- include "persistag.labels" . | nindent 4 }}
     app.kubernetes.io/component: postgres
 spec:
-  serviceName: {{ include "memoryweave.fullname" . }}-postgres
+  serviceName: {{ include "persistag.fullname" . }}-postgres
   replicas: 1
   selector:
     matchLabels:
-      {{- include "memoryweave.selectorLabels" . | nindent 6 }}
+      {{- include "persistag.selectorLabels" . | nindent 6 }}
       app.kubernetes.io/component: postgres
   template:
     metadata:
       labels:
-        {{- include "memoryweave.selectorLabels" . | nindent 8 }}
+        {{- include "persistag.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: postgres
     spec:
       containers:
@@ -3046,7 +3046,7 @@ spec:
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "memoryweave.fullname" . }}-postgres
+                  name: {{ include "persistag.fullname" . }}-postgres
                   key: postgres-password
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
@@ -3071,7 +3071,7 @@ spec:
       volumes:
         - name: init-scripts
           configMap:
-            name: {{ include "memoryweave.fullname" . }}-postgres-init
+            name: {{ include "persistag.fullname" . }}-postgres-init
   volumeClaimTemplates:
     - metadata:
         name: data
@@ -3087,22 +3087,22 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "memoryweave.fullname" . }}-postgres
+  name: {{ include "persistag.fullname" . }}-postgres
   labels:
-    {{- include "memoryweave.labels" . | nindent 4 }}
+    {{- include "persistag.labels" . | nindent 4 }}
 spec:
   type: ClusterIP
   ports:
     - port: 5432
       targetPort: postgres
   selector:
-    {{- include "memoryweave.selectorLabels" . | nindent 4 }}
+    {{- include "persistag.selectorLabels" . | nindent 4 }}
     app.kubernetes.io/component: postgres
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "memoryweave.fullname" . }}-postgres-init
+  name: {{ include "persistag.fullname" . }}-postgres-init
 data:
   01-extensions.sql: |
     CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
@@ -3111,7 +3111,7 @@ data:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: {{ include "memoryweave.fullname" . }}-postgres
+  name: {{ include "persistag.fullname" . }}-postgres
 stringData:
   postgres-password: {{ randAlphaNum 32 | quote }}
   # The app DSN is constructed from these components — see configmap.yaml
@@ -3124,16 +3124,16 @@ stringData:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "memoryweave.fullname" . }}
+  name: {{ include "persistag.fullname" . }}
   labels:
-    {{- include "memoryweave.labels" . | nindent 4 }}
+    {{- include "persistag.labels" . | nindent 4 }}
 spec:
   {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
   {{- end }}
   selector:
     matchLabels:
-      {{- include "memoryweave.selectorLabels" . | nindent 6 }}
+      {{- include "persistag.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       annotations:
@@ -3143,7 +3143,7 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
       labels:
-        {{- include "memoryweave.selectorLabels" . | nindent 8 }}
+        {{- include "persistag.selectorLabels" . | nindent 8 }}
     spec:
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
@@ -3155,12 +3155,12 @@ spec:
             - sh
             - -c
             - |
-              until pg_isready -h {{ include "memoryweave.fullname" . }}-postgres \
+              until pg_isready -h {{ include "persistag.fullname" . }}-postgres \
                                -U {{ .Values.postgres.user }}; do
                 echo "Waiting for postgres..."; sleep 2;
               done
       containers:
-        - name: memoryweave
+        - name: persistag
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
@@ -3184,9 +3184,9 @@ spec:
             failureThreshold: 3
           envFrom:
             - configMapRef:
-                name: {{ include "memoryweave.fullname" . }}
+                name: {{ include "persistag.fullname" . }}
             - secretRef:
-                name: {{ include "memoryweave.fullname" . }}
+                name: {{ include "persistag.fullname" . }}
           volumeMounts:
             - name: tmp
               mountPath: /tmp
@@ -3202,7 +3202,7 @@ spec:
         {{- if .Values.modelCache.enabled }}
         - name: model-cache
           persistentVolumeClaim:
-            claimName: {{ include "memoryweave.fullname" . }}-model-cache
+            claimName: {{ include "persistag.fullname" . }}-model-cache
         {{- end }}
 ```
 
@@ -3212,35 +3212,35 @@ spec:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "memoryweave.fullname" . }}
+  name: {{ include "persistag.fullname" . }}
 data:
-  MEMORYWEAVE_LOGGING__LEVEL: {{ .Values.config.logLevel | quote }}
-  MEMORYWEAVE_LOGGING__TRACE_LLM_CALLS: {{ .Values.config.traceLlmCalls | quote }}
-  MEMORYWEAVE_INGESTION__ASYNC_WORKERS: {{ .Values.config.ingestionWorkers | quote }}
-  MEMORYWEAVE_INGESTION__ENTROPY_THRESHOLD: {{ .Values.config.entropyThreshold | quote }}
-  MEMORYWEAVE_INGESTION__QUEUE_POLL_INTERVAL_MS: {{ .Values.config.queuePollIntervalMs | quote }}
-  MEMORYWEAVE_INGESTION__CONTRADICTION_STRATEGY: {{ .Values.config.contradictionStrategy | quote }}
-  MEMORYWEAVE_RETRIEVAL__RERANK_BY_DEFAULT: {{ .Values.config.rerankerEnabled | quote }}
-  MEMORYWEAVE_RETRIEVAL__TEMPORAL_DECAY_FACTOR: {{ .Values.config.temporalDecayFactor | quote }}
-  MEMORYWEAVE_RERANKER__MODEL: {{ .Values.config.rerankerModel | quote }}
-  MEMORYWEAVE_RERANKER__DEVICE: {{ .Values.config.rerankerDevice | quote }}
-  MEMORYWEAVE_TAGS__CACHE_TTL_SECONDS: {{ .Values.config.tagCacheTtlSeconds | quote }}
-  MEMORYWEAVE_TAGS__CONSOLIDATION_CRON: {{ .Values.config.consolidationCron | quote }}
-  MEMORYWEAVE_TAGS__SPLIT_THRESHOLD: {{ .Values.config.tagSplitThreshold | quote }}
-  MEMORYWEAVE_LLM__PROVIDER: {{ .Values.config.llm.provider | quote }}
-  MEMORYWEAVE_LLM__N8N__WEBHOOK_URL: {{ .Values.config.llm.n8n.webhookUrl | quote }}
-  MEMORYWEAVE_LLM__N8N__REPLY_BASE_URL: {{ .Values.config.llm.n8n.replyBaseUrl | quote }}
-  MEMORYWEAVE_LLM__N8N__TIMEOUT_SECONDS: {{ .Values.config.llm.n8n.timeoutSeconds | quote }}
-  MEMORYWEAVE_LLM__DIRECT__BASE_URL: {{ .Values.config.llm.direct.baseUrl | quote }}
-  MEMORYWEAVE_LLM__DIRECT__MODEL: {{ .Values.config.llm.direct.model | quote }}
-  MEMORYWEAVE_EMBEDDING__PROVIDER: {{ .Values.config.embedding.provider | quote }}
-  MEMORYWEAVE_EMBEDDING__BASE_URL: {{ .Values.config.embedding.baseUrl | quote }}
-  MEMORYWEAVE_EMBEDDING__MODEL: {{ .Values.config.embedding.model | quote }}
-  MEMORYWEAVE_EMBEDDING__DIMENSION: {{ .Values.config.embedding.dimension | quote }}
-  MEMORYWEAVE_EMBEDDING__BATCH_SIZE: {{ .Values.config.embedding.batchSize | quote }}
-  MEMORYWEAVE_STORAGE__QDRANT__URL: "http://{{ include "memoryweave.fullname" . }}-qdrant:6333"
+  PERSISTAG_LOGGING__LEVEL: {{ .Values.config.logLevel | quote }}
+  PERSISTAG_LOGGING__TRACE_LLM_CALLS: {{ .Values.config.traceLlmCalls | quote }}
+  PERSISTAG_INGESTION__ASYNC_WORKERS: {{ .Values.config.ingestionWorkers | quote }}
+  PERSISTAG_INGESTION__ENTROPY_THRESHOLD: {{ .Values.config.entropyThreshold | quote }}
+  PERSISTAG_INGESTION__QUEUE_POLL_INTERVAL_MS: {{ .Values.config.queuePollIntervalMs | quote }}
+  PERSISTAG_INGESTION__CONTRADICTION_STRATEGY: {{ .Values.config.contradictionStrategy | quote }}
+  PERSISTAG_RETRIEVAL__RERANK_BY_DEFAULT: {{ .Values.config.rerankerEnabled | quote }}
+  PERSISTAG_RETRIEVAL__TEMPORAL_DECAY_FACTOR: {{ .Values.config.temporalDecayFactor | quote }}
+  PERSISTAG_RERANKER__MODEL: {{ .Values.config.rerankerModel | quote }}
+  PERSISTAG_RERANKER__DEVICE: {{ .Values.config.rerankerDevice | quote }}
+  PERSISTAG_TAGS__CACHE_TTL_SECONDS: {{ .Values.config.tagCacheTtlSeconds | quote }}
+  PERSISTAG_TAGS__CONSOLIDATION_CRON: {{ .Values.config.consolidationCron | quote }}
+  PERSISTAG_TAGS__SPLIT_THRESHOLD: {{ .Values.config.tagSplitThreshold | quote }}
+  PERSISTAG_LLM__PROVIDER: {{ .Values.config.llm.provider | quote }}
+  PERSISTAG_LLM__N8N__WEBHOOK_URL: {{ .Values.config.llm.n8n.webhookUrl | quote }}
+  PERSISTAG_LLM__N8N__REPLY_BASE_URL: {{ .Values.config.llm.n8n.replyBaseUrl | quote }}
+  PERSISTAG_LLM__N8N__TIMEOUT_SECONDS: {{ .Values.config.llm.n8n.timeoutSeconds | quote }}
+  PERSISTAG_LLM__DIRECT__BASE_URL: {{ .Values.config.llm.direct.baseUrl | quote }}
+  PERSISTAG_LLM__DIRECT__MODEL: {{ .Values.config.llm.direct.model | quote }}
+  PERSISTAG_EMBEDDING__PROVIDER: {{ .Values.config.embedding.provider | quote }}
+  PERSISTAG_EMBEDDING__BASE_URL: {{ .Values.config.embedding.baseUrl | quote }}
+  PERSISTAG_EMBEDDING__MODEL: {{ .Values.config.embedding.model | quote }}
+  PERSISTAG_EMBEDDING__DIMENSION: {{ .Values.config.embedding.dimension | quote }}
+  PERSISTAG_EMBEDDING__BATCH_SIZE: {{ .Values.config.embedding.batchSize | quote }}
+  PERSISTAG_STORAGE__QDRANT__URL: "http://{{ include "persistag.fullname" . }}-qdrant:6333"
   {{- if .Values.postgres.enabled }}
-  MEMORYWEAVE_STORAGE__POSTGRES__DSN: "postgresql://{{ .Values.postgres.user }}:$(POSTGRES_PASSWORD)@{{ include "memoryweave.fullname" . }}-postgres:5432/{{ .Values.postgres.database }}"
+  PERSISTAG_STORAGE__POSTGRES__DSN: "postgresql://{{ .Values.postgres.user }}:$(POSTGRES_PASSWORD)@{{ include "persistag.fullname" . }}-postgres:5432/{{ .Values.postgres.database }}"
   {{- end }}
 ```
 
@@ -3250,14 +3250,14 @@ data:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: {{ include "memoryweave.fullname" . }}
+  name: {{ include "persistag.fullname" . }}
 type: Opaque
 stringData:
-  MEMORYWEAVE_STORAGE__QDRANT__API_KEY: {{ .Values.secrets.qdrantApiKey | quote }}
-  MEMORYWEAVE_LLM__N8N__AUTH_TOKEN: {{ .Values.secrets.llmAuthToken | quote }}
-  MEMORYWEAVE_AUTH__API_KEYS: {{ .Values.secrets.apiKeys | quote }}
+  PERSISTAG_STORAGE__QDRANT__API_KEY: {{ .Values.secrets.qdrantApiKey | quote }}
+  PERSISTAG_LLM__N8N__AUTH_TOKEN: {{ .Values.secrets.llmAuthToken | quote }}
+  PERSISTAG_AUTH__API_KEYS: {{ .Values.secrets.apiKeys | quote }}
   {{- if not .Values.postgres.enabled }}
-  MEMORYWEAVE_STORAGE__POSTGRES__DSN: {{ .Values.secrets.postgresDsn | quote }}
+  PERSISTAG_STORAGE__POSTGRES__DSN: {{ .Values.secrets.postgresDsn | quote }}
   {{- end }}
 ```
 
@@ -3268,7 +3268,7 @@ stringData:
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: {{ include "memoryweave.fullname" . }}-consolidation
+  name: {{ include "persistag.fullname" . }}-consolidation
 spec:
   schedule: {{ .Values.config.consolidationCron | quote }}
   concurrencyPolicy: Forbid
@@ -3283,12 +3283,12 @@ spec:
           containers:
             - name: consolidation
               image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
-              command: ["python", "-m", "memoryweave.jobs.consolidation"]
+              command: ["python", "-m", "persistag.jobs.consolidation"]
               envFrom:
                 - configMapRef:
-                    name: {{ include "memoryweave.fullname" . }}
+                    name: {{ include "persistag.fullname" . }}
                 - secretRef:
-                    name: {{ include "memoryweave.fullname" . }}
+                    name: {{ include "persistag.fullname" . }}
               resources:
                 requests:
                   cpu: 500m
@@ -3304,27 +3304,27 @@ spec:
 These follow standard patterns. The `_helpers.tpl`:
 
 ```
-{{- define "memoryweave.name" -}}
+{{- define "persistag.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
-{{- define "memoryweave.fullname" -}}
+{{- define "persistag.fullname" -}}
 {{- if .Values.fullnameOverride }}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
 {{- else }}
-{{- printf "%s-%s" .Release.Name (include "memoryweave.name" .) | trunc 63 | trimSuffix "-" }}
+{{- printf "%s-%s" .Release.Name (include "persistag.name" .) | trunc 63 | trimSuffix "-" }}
 {{- end }}
 {{- end }}
 
-{{- define "memoryweave.labels" -}}
+{{- define "persistag.labels" -}}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
-{{ include "memoryweave.selectorLabels" . }}
+{{ include "persistag.selectorLabels" . }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
-{{- define "memoryweave.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "memoryweave.name" . }}
+{{- define "persistag.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "persistag.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 ```
@@ -3405,7 +3405,7 @@ No component library (no shadcn, no MUI). Tailwind + Radix UI headless primitive
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  TopBar: MemoryWeave  [User selector ▾]  [Search]  [⚙]    │
+│  TopBar: PersisTag  [User selector ▾]  [Search]  [⚙]    │
 ├──────────────┬──────────────────────────────────────────────┤
 │              │                                              │
 │  Sidebar     │  Main Content Area                           │
@@ -3494,7 +3494,7 @@ The primary page. Full-width layout with a filter panel on the left and a card l
 └────────────────────────────────────────┘
 ```
 
-**Editing content:** inline textarea, saves on blur or explicit Save button. Sends `PATCH /api/v1/memories/{id}` with updated content. MemoryWeave re-embeds and re-syncs to Qdrant asynchronously (returns 200 with `reindex_queued: true`).
+**Editing content:** inline textarea, saves on blur or explicit Save button. Sends `PATCH /api/v1/memories/{id}` with updated content. PersisTag re-embeds and re-syncs to Qdrant asynchronously (returns 200 with `reindex_queued: true`).
 
 **Editing tags:** tag pill list with `×` to remove, typeahead to add existing tags. On save: `PATCH /api/v1/memories/{id}` with updated tag array.
 
@@ -3597,7 +3597,7 @@ async function apiFetch<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const apiKey = localStorage.getItem('memoryweave_api_key');
+  const apiKey = localStorage.getItem('persistag_api_key');
   const res = await fetch(`${API}${path}`, {
     ...options,
     headers: {
@@ -3751,7 +3751,7 @@ GET /api/v1/admin/stats/{user_id}
 
 ```json
 {
-  "name": "memoryweave-ui",
+  "name": "persistag-ui",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -3844,12 +3844,12 @@ Integration tests use `StubLLMProvider` — no LLM needed, but the embedding mod
 ```yaml
 # docker-compose.test.yml
 services:
-  memoryweave:
+  persistag:
     environment:
-      MEMORYWEAVE_PIPELINE_LLM__MODEL: test    # Uses StubLLMProvider
-      MEMORYWEAVE_RERANKER__ENABLED: "false"   # Disable for speed
-      MEMORYWEAVE_LOGGING__LEVEL: WARNING
-      MEMORYWEAVE_AUTH__MODE: none
+      PERSISTAG_PIPELINE_LLM__MODEL: test    # Uses StubLLMProvider
+      PERSISTAG_RERANKER__ENABLED: "false"   # Disable for speed
+      PERSISTAG_LOGGING__LEVEL: WARNING
+      PERSISTAG_AUTH__MODE: none
 ```
 ---
 
@@ -3861,7 +3861,7 @@ These are decisions explicitly deferred to later stages. Decisions already made 
 
 **Consolidation job mid-run restart.** The CronJob uses `concurrencyPolicy: Forbid`. If a consolidation run takes longer than its schedule interval (unlikely but possible on large datasets after many months of memories), the next run is skipped. If this becomes a problem, the job should use cursor-based pagination rather than a full-table scan. Deferred to Stage 4.
 
-**Multi-user tag ontology.** The current design uses a single shared tag ontology across all users. Tags like `person.preferences.food` are generic enough to work for any user. If MemoryWeave is ever deployed for genuinely separate tenants who need independent taxonomies, the `tag_nodes` and `tag_closure` tables would need a `namespace` column. Not needed for the current homelab use case.
+**Multi-user tag ontology.** The current design uses a single shared tag ontology across all users. Tags like `person.preferences.food` are generic enough to work for any user. If PersisTag is ever deployed for genuinely separate tenants who need independent taxonomies, the `tag_nodes` and `tag_closure` tables would need a `namespace` column. Not needed for the current homelab use case.
 
 **IDF refresh in workers.** The BM25 IDF table is loaded at startup and refreshed when the consolidation job runs. Workers don't currently reload the table between consolidation runs. A Postgres `NOTIFY` on `bm25_idf` could make this event-driven, consistent with tag cache invalidation. Deferred to Stage 4 when the consolidation job is implemented.
 

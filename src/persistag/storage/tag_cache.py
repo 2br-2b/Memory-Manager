@@ -12,7 +12,7 @@ from collections.abc import Callable, Coroutine
 from datetime import datetime, timezone, timedelta
 from typing import Any, Optional
 
-from memoryweave.models import TagTree
+from persistag.models import TagTree
 
 logger = logging.getLogger(__name__)
 

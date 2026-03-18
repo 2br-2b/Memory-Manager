@@ -6,13 +6,13 @@ from __future__ import annotations
 
 import hashlib
 
-from memoryweave.models import (
+from persistag.models import (
     EpistemologicalStatus,
     MemoryCategory,
     MemoryScope,
     SourceType,
 )
-from memoryweave.services.ingestion import (
+from persistag.services.ingestion import (
     _any_to_dict,
     _coerce_enum,
     _extract_contradiction_list,

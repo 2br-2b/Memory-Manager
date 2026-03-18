@@ -1,0 +1,1 @@
+"""PersisTag MCP server package."""

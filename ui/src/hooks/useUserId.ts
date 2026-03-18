@@ -1,6 +1,6 @@
 import { useState, useCallback } from "react";
 
-const STORAGE_KEY = "memoryweave_user_id";
+const STORAGE_KEY = "persistag_user_id";
 const DEFAULT_USER_ID = "default";
 
 export function useUserId(): [string, (id: string) => void] {

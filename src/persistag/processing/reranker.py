@@ -8,8 +8,8 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Optional, cast
 
-from memoryweave.config import RerankerSettings
-from memoryweave.models import MemoryRecordWithScore
+from persistag.config import RerankerSettings
+from persistag.models import MemoryRecordWithScore
 
 
 class CrossEncoderReranker:

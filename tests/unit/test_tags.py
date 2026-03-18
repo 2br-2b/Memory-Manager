@@ -3,7 +3,7 @@ Unit tests for tag-related logic.
 No external services needed.
 """
 import pytest
-from memoryweave.processing.prompts import format_tag_tree_for_prompt
+from persistag.processing.prompts import format_tag_tree_for_prompt
 
 
 SAMPLE_NODES = {
@@ -59,8 +59,8 @@ class TestFormatTagTreeForPrompt:
 class TestTagCache:
     @pytest.mark.asyncio
     async def test_cache_loads_on_first_get(self):
-        from memoryweave.storage.tag_cache import TagCache
-        from memoryweave.models import TagTree
+        from persistag.storage.tag_cache import TagCache
+        from persistag.models import TagTree
 
         fake_tree = TagTree(nodes={}, roots=[])
         load_count = 0
@@ -82,8 +82,8 @@ class TestTagCache:
 
     @pytest.mark.asyncio
     async def test_invalidate_forces_reload(self):
-        from memoryweave.storage.tag_cache import TagCache
-        from memoryweave.models import TagTree
+        from persistag.storage.tag_cache import TagCache
+        from persistag.models import TagTree
 
         load_count = 0
 
@@ -104,8 +104,8 @@ class TestTagCache:
 
     @pytest.mark.asyncio
     async def test_ttl_expiry_forces_reload(self):
-        from memoryweave.storage.tag_cache import TagCache
-        from memoryweave.models import TagTree
+        from persistag.storage.tag_cache import TagCache
+        from persistag.models import TagTree
         from datetime import timedelta
 
         load_count = 0

@@ -1,5 +1,5 @@
 """
-Core data models for MemoryWeave.
+Core data models for PersisTag.
 """
 from __future__ import annotations
 

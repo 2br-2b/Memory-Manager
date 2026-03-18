@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 from datetime import datetime, timezone
 
-from memoryweave.models import IngestTurnRequest
+from persistag.models import IngestTurnRequest
 
 
 async def ingest_and_wait(ingestion_service, postgres, user_id: str, content: str,
@@ -183,7 +183,7 @@ class TestRetrievalPipeline:
         assert memories
 
         # Pin first memory
-        from memoryweave.models import MemoryPatch
+        from persistag.models import MemoryPatch
         await postgres.patch_memory(memories[0].id, MemoryPatch(pinned=True))
 
         result = await retrieval_service.retrieve(

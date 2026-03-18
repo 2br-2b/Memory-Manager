@@ -11,9 +11,9 @@ from datetime import datetime, timezone
 from typing import Any, Optional, cast
 from uuid import UUID
 
-from memoryweave.config import IngestionSettings
-from memoryweave.llm.base import LLMProvider
-from memoryweave.models import (
+from persistag.config import IngestionSettings
+from persistag.llm.base import LLMProvider
+from persistag.models import (
     ClarificationQuestion,
     ContradictionStrategy,
     EpisodicEntry,
@@ -28,8 +28,8 @@ from memoryweave.models import (
     QuestionStatus,
     SourceType,
 )
-from memoryweave.processing.embedding import EmbeddingProvider
-from memoryweave.processing.prompts import (
+from persistag.processing.embedding import EmbeddingProvider
+from persistag.processing.prompts import (
     contradiction_user,
     extraction_system,
     extraction_user,
@@ -40,10 +40,10 @@ from memoryweave.processing.prompts import (
     TAG_SYSTEM,
     tag_user,
 )
-from memoryweave.processing.sparse import BM25SparseEncoder, entropy_score
-from memoryweave.storage.postgres import PostgresStore
-from memoryweave.storage.qdrant import QdrantStore
-from memoryweave.storage.tag_cache import TagCache
+from persistag.processing.sparse import BM25SparseEncoder, entropy_score
+from persistag.storage.postgres import PostgresStore
+from persistag.storage.qdrant import QdrantStore
+from persistag.storage.tag_cache import TagCache
 
 logger = logging.getLogger(__name__)
 

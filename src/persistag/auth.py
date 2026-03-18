@@ -1,13 +1,13 @@
 """
-Authentication helpers and middleware for MemoryWeave.
+Authentication helpers and middleware for PersisTag.
 
-Three modes (MEMORYWEAVE_AUTH__MODE):
+Three modes (PERSISTAG_AUTH__MODE):
   none     — no auth; all requests pass through with admin scope (local dev).
-  api_key  — all protected paths require a valid mw- key (env-var master or DB-stored).
-  proxy    — trust the header named by MEMORYWEAVE_AUTH__PROXY_HEADER (injected by an
+  api_key  — all protected paths require a valid pt- key (env-var master or DB-stored).
+  proxy    — trust the header named by PERSISTAG_AUTH__PROXY_HEADER (injected by an
              upstream reverse proxy such as authentik). If that header is absent the
-             request falls through to normal mw- key validation, so MCP/API clients that
-             bypass the proxy can still authenticate with a MemoryWeave-issued key.
+             request falls through to normal pt- key validation, so MCP/API clients that
+             bypass the proxy can still authenticate with a PersisTag-issued key.
 
 After successful validation the middleware sets two attributes on request.state:
   - auth_user_id (str | None)  — the user_id bound to the key/header, or None for master keys
@@ -32,7 +32,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp
 
 if TYPE_CHECKING:
-    from memoryweave.storage.postgres import PostgresStore
+    from persistag.storage.postgres import PostgresStore
 
 
 class AuthMode(StrEnum):
@@ -61,7 +61,7 @@ _PUBLIC_PREFIXES = (
 
 def generate_api_key() -> tuple[str, str]:
     """Return (plaintext_key, blake2b_hash). Plaintext is shown once and never stored."""
-    key = "mw-" + secrets.token_urlsafe(40)
+    key = "pt-" + secrets.token_urlsafe(40)
     return key, hash_key(key)
 
 
@@ -124,7 +124,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         self._get_postgres = get_postgres
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
-        from memoryweave.config import get_settings
+        from persistag.config import get_settings
 
         # Always public
         path = request.url.path
@@ -147,7 +147,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 request.state.auth_user_id = uid
                 request.state.auth_scope = _proxy_scope(request, settings.auth.proxy_admin_group)
                 return await call_next(request)
-            # Proxy header absent — fall through to mw- key validation below
+            # Proxy header absent — fall through to pt- key validation below
 
         token = extract_token(request)
         if token is None:

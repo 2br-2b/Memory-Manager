@@ -4,7 +4,7 @@ No external services needed.
 """
 from __future__ import annotations
 
-from memoryweave.config import ConsolidationSettings, Settings, TagSettings
+from persistag.config import ConsolidationSettings, Settings, TagSettings
 
 
 class TestConsolidationSettings:

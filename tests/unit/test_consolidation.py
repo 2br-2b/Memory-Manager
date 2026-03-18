@@ -11,7 +11,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
-from memoryweave.models import (
+from persistag.models import (
     ClarificationQuestion,
     MemoryCategory,
     MemoryRecord,
@@ -22,8 +22,8 @@ from memoryweave.models import (
     TagNode,
     User,
 )
-from memoryweave.config import ConsolidationSettings
-from memoryweave.services.consolidation import (
+from persistag.config import ConsolidationSettings
+from persistag.services.consolidation import (
     ConsolidationService,
     _cosine_similarity,
     _coerce_question_priority,
@@ -137,7 +137,7 @@ def _make_service(
     settings: ConsolidationSettings | None = None,
     embedder: Any = None,
 ) -> ConsolidationService:
-    from memoryweave.storage.tag_cache import TagCache
+    from persistag.storage.tag_cache import TagCache
 
     llm = MagicMock()
     llm.complete_json = AsyncMock(return_value=llm_responses or {})
@@ -347,7 +347,7 @@ class TestQuestionGenerationPass:
         pg.question_exists_similar = AsyncMock(return_value=False)
         pg.create_question = AsyncMock(return_value=None)
 
-        from memoryweave.storage.tag_cache import TagCache
+        from persistag.storage.tag_cache import TagCache
         llm = MagicMock()
         llm.complete_json = AsyncMock(return_value={
             "questions": [
@@ -397,7 +397,7 @@ class TestQuestionGenerationPass:
         pg.question_exists_similar = AsyncMock(return_value=True)  # already exists
         pg.create_question = AsyncMock()
 
-        from memoryweave.storage.tag_cache import TagCache
+        from persistag.storage.tag_cache import TagCache
         llm = MagicMock()
         llm.complete_json = AsyncMock(return_value={
             "questions": [{"question": "Duplicate?", "source_memory_ids": [], "priority": "low"}]
@@ -436,7 +436,7 @@ class TestQuestionGenerationPass:
         pg.question_exists_similar = AsyncMock(return_value=False)
         pg.create_question = AsyncMock(return_value=None)
 
-        from memoryweave.storage.tag_cache import TagCache
+        from persistag.storage.tag_cache import TagCache
         llm = MagicMock()
         llm.complete_json = AsyncMock(return_value={
             "questions": [
@@ -464,7 +464,7 @@ class TestQuestionGenerationPass:
         pg.question_exists_similar = AsyncMock(return_value=False)
         pg.create_question = AsyncMock(return_value=None)
 
-        from memoryweave.storage.tag_cache import TagCache
+        from persistag.storage.tag_cache import TagCache
         long_q = "A" * 1000
         llm = MagicMock()
         llm.complete_json = AsyncMock(return_value={
@@ -498,7 +498,7 @@ class TestCosineDedup:
         v = [1.0, 0.0, 0.0]
         embedder.embed_one = AsyncMock(return_value=v)
 
-        from memoryweave.storage.tag_cache import TagCache
+        from persistag.storage.tag_cache import TagCache
         svc = ConsolidationService(
             postgres=pg,  # type: ignore[arg-type]
             llm=MagicMock(),
@@ -522,7 +522,7 @@ class TestCosineDedup:
             [1.0, 0.0, 0.0],  # existing question vector
         ])
 
-        from memoryweave.storage.tag_cache import TagCache
+        from persistag.storage.tag_cache import TagCache
         svc = ConsolidationService(
             postgres=pg,  # type: ignore[arg-type]
             llm=MagicMock(),
@@ -541,7 +541,7 @@ class TestCosineDedup:
         embedder = MagicMock()
         embedder.embed_one = AsyncMock(return_value=[1.0, 0.0])
 
-        from memoryweave.storage.tag_cache import TagCache
+        from persistag.storage.tag_cache import TagCache
         svc = ConsolidationService(
             postgres=pg,  # type: ignore[arg-type]
             llm=MagicMock(),
@@ -571,7 +571,7 @@ class TestDerivationPass:
         pg.count_pending_questions = AsyncMock(return_value=0)
         pg.question_exists_similar = AsyncMock(return_value=False)
 
-        from memoryweave.storage.tag_cache import TagCache
+        from persistag.storage.tag_cache import TagCache
         llm = MagicMock()
         llm.complete_json = AsyncMock(return_value={
             "reflections": [
@@ -625,7 +625,7 @@ class TestDerivationPass:
         pg.count_pending_questions = AsyncMock(return_value=0)
         pg.question_exists_similar = AsyncMock(return_value=False)
 
-        from memoryweave.storage.tag_cache import TagCache
+        from persistag.storage.tag_cache import TagCache
         llm = MagicMock()
         llm.complete_json = AsyncMock(return_value={
             "reflections": [],
@@ -662,7 +662,7 @@ class TestReflectionPass:
         pg.get_memories_for_question_gen = AsyncMock(return_value=mems)
         pg.upsert_memory = AsyncMock()
 
-        from memoryweave.storage.tag_cache import TagCache
+        from persistag.storage.tag_cache import TagCache
         llm = MagicMock()
         llm.complete_json = AsyncMock(return_value=[
             {"insight": "User is a developer", "source_memory_ids": []}
@@ -768,7 +768,7 @@ class TestAutoAnswerPass:
         pg.upsert_memory = AsyncMock()
         pg.update_question_status = AsyncMock()
 
-        from memoryweave.storage.tag_cache import TagCache
+        from persistag.storage.tag_cache import TagCache
         llm = MagicMock()
         llm.complete_json = AsyncMock(return_value={
             "answered": True,
@@ -807,7 +807,7 @@ class TestAutoAnswerPass:
         pg = MockPostgres()
         pg.get_auto_answerable_questions = AsyncMock(return_value=[])
 
-        from memoryweave.storage.tag_cache import TagCache
+        from persistag.storage.tag_cache import TagCache
         registry = _make_mock_registry()
         svc = ConsolidationService(
             postgres=pg,  # type: ignore[arg-type]
@@ -828,7 +828,7 @@ class TestAutoAnswerPass:
         pg.upsert_memory = AsyncMock()
         pg.update_question_status = AsyncMock()
 
-        from memoryweave.storage.tag_cache import TagCache
+        from persistag.storage.tag_cache import TagCache
         llm = MagicMock()
         llm.complete_json = AsyncMock(return_value={"answered": False})
         registry = _make_mock_registry("irrelevant data")
@@ -852,7 +852,7 @@ class TestAutoAnswerPass:
         pg.mark_auto_answer_attempted = AsyncMock()
         pg.upsert_memory = AsyncMock()
 
-        from memoryweave.storage.tag_cache import TagCache
+        from persistag.storage.tag_cache import TagCache
         registry = MagicMock()
         registry.call_tool = AsyncMock(side_effect=RuntimeError("connection refused"))
         registry.tools_for_stage = MagicMock(return_value=[])
@@ -873,7 +873,7 @@ class TestAutoAnswerPass:
     @pytest.mark.asyncio
     async def test_plain_tool_name_hint_resolved_via_registry(self) -> None:
         """A hint without '__' is resolved by scanning tools_for_stage."""
-        from memoryweave.llm.mcp_registry import ToolDefinition
+        from persistag.llm.mcp_registry import ToolDefinition
 
         pg = MockPostgres()
         q = _question_auto(hint="get_location")  # no server prefix
@@ -888,7 +888,7 @@ class TestAutoAnswerPass:
             description="Gets user location",
             input_schema={},
         )
-        from memoryweave.storage.tag_cache import TagCache
+        from persistag.storage.tag_cache import TagCache
         registry = MagicMock()
         registry.tools_for_stage = MagicMock(return_value=[td])
         registry.call_tool = AsyncMock(return_value="New York")
@@ -928,7 +928,7 @@ def _tag_node(path: str, parent: str | None = None, children_count: int = 0) -> 
 
 class TestMergeWithRules:
     def _svc_for_merge(self, pg: MockPostgres) -> ConsolidationService:
-        from memoryweave.storage.tag_cache import TagCache
+        from persistag.storage.tag_cache import TagCache
         llm = MagicMock()
         llm.complete_json = AsyncMock(return_value={})
         cache = MagicMock(spec=TagCache)

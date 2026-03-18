@@ -6,7 +6,7 @@
 
 ## Overview
 
-This document consolidates findings from two research reports produced during the MemoryWeave design process. The reports synthesized academic papers, production system analyses, and benchmark data on LLM agent memory systems. The core finding that runs through all of the research: **retrieval method is the dominant factor in memory system performance — not write strategy, not storage format**. The "Diagnosing" paper (see below) demonstrated a 20-point accuracy swing across retrieval methods versus only 3–8 points across write strategies, with retrieval precision correlating r=0.98 with downstream task accuracy.
+This document consolidates findings from two research reports produced during the PersisTag design process. The reports synthesized academic papers, production system analyses, and benchmark data on LLM agent memory systems. The core finding that runs through all of the research: **retrieval method is the dominant factor in memory system performance — not write strategy, not storage format**. The "Diagnosing" paper (see below) demonstrated a 20-point accuracy swing across retrieval methods versus only 3–8 points across write strategies, with retrieval precision correlating r=0.98 with downstream task accuracy.
 
 ---
 
@@ -36,7 +36,7 @@ The first comprehensive academic survey of agent memory. Provides the categorica
 Xu et al. — arXiv:2502.12110 (accepted NeurIPS 2025)
 [https://arxiv.org/abs/2502.12110](https://arxiv.org/abs/2502.12110)
 
-The closest academic precedent to the MemoryWeave architecture. Uses a Zettelkasten-inspired system where each memory note carries: original content, LLM-generated contextual description, keywords, tags, a dense embedding vector, and dynamic links to related notes. The key innovation is **memory evolution** — when new memories arrive they can trigger updates to tags, descriptions, and links of *existing* memories, so early memories get richer annotations over time.
+The closest academic precedent to the PersisTag architecture. Uses a Zettelkasten-inspired system where each memory note carries: original content, LLM-generated contextual description, keywords, tags, a dense embedding vector, and dynamic links to related notes. The key innovation is **memory evolution** — when new memories arrive they can trigger updates to tags, descriptions, and links of *existing* memories, so early memories get richer annotations over time.
 
 Key results:
 - Doubles performance on complex multi-hop reasoning vs. baselines
@@ -140,7 +140,7 @@ Known failure modes:
 Sarthi et al., Stanford — ICLR 2024
 [https://arxiv.org/abs/2401.18059](https://arxiv.org/abs/2401.18059)
 
-Establishes the tree-based hierarchical retrieval approach that informs the MemoryWeave consolidation job design. Clusters embeddings at multiple granularities using HDBSCAN, generates LLM summaries per cluster, and builds a tree structure enabling multi-granularity retrieval (query both summary and detail nodes). Background consolidation in MemoryWeave follows this pattern.
+Establishes the tree-based hierarchical retrieval approach that informs the PersisTag consolidation job design. Clusters embeddings at multiple granularities using HDBSCAN, generates LLM summaries per cluster, and builds a tree structure enabling multi-granularity retrieval (query both summary and detail nodes). Background consolidation in PersisTag follows this pattern.
 
 ---
 
@@ -148,7 +148,7 @@ Establishes the tree-based hierarchical retrieval approach that informs the Memo
 IBM Research, 2024
 [https://arxiv.org/abs/2404.07220](https://arxiv.org/abs/2404.07220)
 
-Concludes that three-way retrieval (BM25 + dense vectors + sparse vectors) is optimal, outperforming all two-way combinations. Hybrid search improves recall by **15–30%** over any single method. The basis for MemoryWeave's hybrid retrieval pipeline.
+Concludes that three-way retrieval (BM25 + dense vectors + sparse vectors) is optimal, outperforming all two-way combinations. Hybrid search improves recall by **15–30%** over any single method. The basis for PersisTag's hybrid retrieval pipeline.
 
 ---
 
@@ -343,4 +343,4 @@ For self-hosted Kubernetes deployment at 10K–100K memories:
 
 ---
 
-*These findings were used to design MemoryWeave's hybrid retrieval pipeline (dense + sparse + RRF + cross-encoder + MMR), bi-temporal data model, entropy-based ingestion filtering, tag vocabulary system, and nightly consolidation job.*
+*These findings were used to design PersisTag's hybrid retrieval pipeline (dense + sparse + RRF + cross-encoder + MMR), bi-temporal data model, entropy-based ingestion filtering, tag vocabulary system, and nightly consolidation job.*

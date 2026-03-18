@@ -1,4 +1,4 @@
-# ?? MemoryWeave start.ps1 ?????????????????????????????????????????????????????
+# ?? PersisTag start.ps1 ?????????????????????????????????????????????????????
 # Sets up .env (interactive wizard on first run) and starts the Docker stack.
 # PowerShell equivalent of start.sh — works on Windows 10/11.
 #
@@ -33,7 +33,7 @@ if ($LASTEXITCODE -ne 0) {
 
 # ?? Helper: generate a random token ??????????????????????????????????????????
 function New-Token {
-    param([string]$Prefix = "mw")
+    param([string]$Prefix = "pt")
     $bytes = New-Object byte[] 16
     [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
     $hex = [System.BitConverter]::ToString($bytes) -replace '-', ''
@@ -61,14 +61,14 @@ if (-not (Test-Path ".env")) {
     }
 
     Write-Info ""
-    Write-Info "MemoryWeave first-run setup"
+    Write-Info "PersisTag first-run setup"
     Write-Info "?????????????????????????????????????????????????????????"
     Write-Info "This wizard will write a .env file for you. You can edit it"
     Write-Info "afterwards and re-run .\start.ps1 at any time."
     Write-Info ""
 
     # ?? Step 1: LLM backend ???????????????????????????????????????????????????
-    Write-Info "Which LLM backend should MemoryWeave use for its internal pipeline"
+    Write-Info "Which LLM backend should PersisTag use for its internal pipeline"
     Write-Info "(extraction, tagging, contradiction detection)?"
     Write-Info ""
     Write-Info "  1) Ollama (local, free — recommended for homelab)"
@@ -110,9 +110,9 @@ if (-not (Test-Path ".env")) {
                 $llmApiBase = Read-Host "Ollama URL [http://localhost:11434]"
                 if ([string]::IsNullOrWhiteSpace($llmApiBase)) { $llmApiBase = "http://localhost:11434" }
                 Write-Warn ""
-                Write-Warn "Note: when running in Docker, the MemoryWeave container needs to reach"
+                Write-Warn "Note: when running in Docker, the PersisTag container needs to reach"
                 Write-Warn "your host's Ollama. On Docker Desktop use http://host.docker.internal:11434."
-                Write-Warn "Update MEMORYWEAVE_PIPELINE_LLM__API_BASE in .env if needed."
+                Write-Warn "Update PERSISTAG_PIPELINE_LLM__API_BASE in .env if needed."
             }
         }
         "2" {
@@ -176,7 +176,7 @@ if (-not (Test-Path ".env")) {
 
     if (-not $useOllama) {
         Write-Info ""
-        Write-Info "Which embedding model should MemoryWeave use?"
+        Write-Info "Which embedding model should PersisTag use?"
         Write-Info ""
         Write-Info "  1) Ollama nomic-embed-text (still needs local Ollama running)"
         Write-Info "  2) sentence-transformers BAAI/bge-small-en-v1.5 (no Ollama, runs in-process, slower)"
@@ -216,30 +216,30 @@ if (-not (Test-Path ".env")) {
         }
     }
 
-    # ?? Step 3: MemoryWeave admin API key ?????????????????????????????????????
-    $defaultMwKey = New-Token "mw"
+    # ?? Step 3: PersisTag admin API key ?????????????????????????????????????
+    $defaultMwKey = New-Token "pt"
     Write-Info ""
-    Write-Info "Set an admin API key for MemoryWeave."
+    Write-Info "Set an admin API key for PersisTag."
     Write-Info "This is the key you'll use in Claude Desktop / MCP clients to"
-    Write-Info "authenticate with MemoryWeave."
+    Write-Info "authenticate with PersisTag."
     Write-Info ""
-    $mwApiKey = Read-Host "Admin API key [$defaultMwKey]"
-    if ([string]::IsNullOrWhiteSpace($mwApiKey)) { $mwApiKey = $defaultMwKey }
+    $ptApiKey = Read-Host "Admin API key [$defaultMwKey]"
+    if ([string]::IsNullOrWhiteSpace($ptApiKey)) { $ptApiKey = $defaultMwKey }
 
     # ?? Write .env ????????????????????????????????????????????????????????????
     Write-Info ""
     Write-Info "Writing .env ..."
     Copy-Item .env.example .env -Force
 
-    Set-EnvValue "MEMORYWEAVE_PIPELINE_LLM__MODEL"   $llmModel
-    Set-EnvValue "MEMORYWEAVE_PIPELINE_LLM__API_BASE" $llmApiBase
-    Set-EnvValue "MEMORYWEAVE_EMBEDDING__PROVIDER"    $embedProvider
-    Set-EnvValue "MEMORYWEAVE_EMBEDDING__MODEL"       $embedModel
-    Set-EnvValue "MEMORYWEAVE_EMBEDDING__BASE_URL"    $embedBaseUrl
-    Set-EnvValue "MEMORYWEAVE_EMBEDDING__API_KEY"     $embedApiKey
-    Set-EnvValue "MEMORYWEAVE_EMBEDDING__DIMENSION"   $embedDimension
-    Set-EnvValue "MEMORYWEAVE_AUTH__MODE"             "api_key"
-    Set-EnvValue "MEMORYWEAVE_AUTH__API_KEYS"         $mwApiKey
+    Set-EnvValue "PERSISTAG_PIPELINE_LLM__MODEL"   $llmModel
+    Set-EnvValue "PERSISTAG_PIPELINE_LLM__API_BASE" $llmApiBase
+    Set-EnvValue "PERSISTAG_EMBEDDING__PROVIDER"    $embedProvider
+    Set-EnvValue "PERSISTAG_EMBEDDING__MODEL"       $embedModel
+    Set-EnvValue "PERSISTAG_EMBEDDING__BASE_URL"    $embedBaseUrl
+    Set-EnvValue "PERSISTAG_EMBEDDING__API_KEY"     $embedApiKey
+    Set-EnvValue "PERSISTAG_EMBEDDING__DIMENSION"   $embedDimension
+    Set-EnvValue "PERSISTAG_AUTH__MODE"             "api_key"
+    Set-EnvValue "PERSISTAG_AUTH__API_KEYS"         $ptApiKey
 
     if (-not [string]::IsNullOrWhiteSpace($llmApiKeyVar) -and -not [string]::IsNullOrWhiteSpace($llmApiKeyVal)) {
         Set-EnvValue $llmApiKeyVar $llmApiKeyVal
@@ -247,7 +247,7 @@ if (-not (Test-Path ".env")) {
 
     # Persist the docker-ollama choice so re-runs without the wizard stay consistent
     $ollamaDockerVal = if ($useOllamaDocker) { "true" } else { "false" }
-    Set-EnvValue "MEMORYWEAVE_OLLAMA_DOCKER" $ollamaDockerVal
+    Set-EnvValue "PERSISTAG_OLLAMA_DOCKER" $ollamaDockerVal
 
     Write-Info ""
     Write-Success "?????????????????????????????????????????????????????????"
@@ -262,7 +262,7 @@ if (-not (Test-Path ".env")) {
     }
     Write-Info "  Embedding model:  $embedModel (provider: $embedProvider)"
     Write-Info "  Auth mode:        api_key"
-    Write-Info "  MemoryWeave key:  $mwApiKey"
+    Write-Info "  PersisTag key:  $ptApiKey"
     Write-Info ""
     Write-Warn "  Reminder: .env contains secrets — do not commit it to version control."
     Write-Success "?????????????????????????????????????????????????????????"
@@ -276,12 +276,12 @@ if (-not (Test-Path ".env")) {
 $profiles = @("db", "app")
 
 # Include the llm profile only when the user explicitly chose Docker-managed Ollama.
-# The wizard writes MEMORYWEAVE_OLLAMA_DOCKER=true/false to .env so re-runs stay consistent.
+# The wizard writes PERSISTAG_OLLAMA_DOCKER=true/false to .env so re-runs stay consistent.
 $ollamaDockerInEnv = ""
 if (Test-Path ".env") {
-    $sentinel = Select-String -Path ".env" -Pattern "^MEMORYWEAVE_OLLAMA_DOCKER=" | Select-Object -First 1
+    $sentinel = Select-String -Path ".env" -Pattern "^PERSISTAG_OLLAMA_DOCKER=" | Select-Object -First 1
     if ($sentinel) {
-        $ollamaDockerInEnv = $sentinel.Line -replace "^MEMORYWEAVE_OLLAMA_DOCKER=", ""
+        $ollamaDockerInEnv = $sentinel.Line -replace "^PERSISTAG_OLLAMA_DOCKER=", ""
     }
 }
 
@@ -293,7 +293,7 @@ $profileFlags = ($profiles | ForEach-Object { "--profile $_" }) -join " "
 
 # ?? Launch ????????????????????????????????????????????????????????????????????
 Write-Info ""
-Write-Info "Starting MemoryWeave with profiles: $($profiles -join ', ')"
+Write-Info "Starting PersisTag with profiles: $($profiles -join ', ')"
 Write-Info "Running: docker compose $profileFlags up -d --build"
 Write-Info ""
 
@@ -316,15 +316,15 @@ if ($composeExit -ne 0) {
 # ?? Read the final API key from .env for the success message ?????????????????
 $finalMwKey = ""
 if (Test-Path ".env") {
-    $keyLine = Select-String -Path ".env" -Pattern "^MEMORYWEAVE_AUTH__API_KEYS=" | Select-Object -First 1
+    $keyLine = Select-String -Path ".env" -Pattern "^PERSISTAG_AUTH__API_KEYS=" | Select-Object -First 1
     if ($keyLine) {
-        $finalMwKey = $keyLine.Line -replace "^MEMORYWEAVE_AUTH__API_KEYS=", ""
+        $finalMwKey = $keyLine.Line -replace "^PERSISTAG_AUTH__API_KEYS=", ""
     }
 }
 
 # ?? Success ???????????????????????????????????????????????????????????????????
 Write-Info ""
-Write-Success "? MemoryWeave is running!"
+Write-Success "? PersisTag is running!"
 Write-Info ""
 Write-Info "  API:  http://localhost:8005"
 Write-Info "  UI:   http://localhost:5173"
@@ -341,5 +341,5 @@ if (-not [string]::IsNullOrWhiteSpace($finalMwKey)) {
 Write-Info ""
 Write-Info "To stop:                 docker compose down"
 Write-Info "To restart (no rebuild): docker compose $profileFlags up -d"
-Write-Info "To view logs:            docker compose logs -f memoryweave"
+Write-Info "To view logs:            docker compose logs -f persistag"
 Write-Info ""

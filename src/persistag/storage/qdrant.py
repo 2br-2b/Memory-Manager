@@ -2,7 +2,7 @@
 Qdrant storage layer.
 
 Handles collection setup, upsert, and hybrid search (dense + sparse + RRF).
-One collection per user: mw_memories_{user_id}
+One collection per user: pt_memories_{user_id}
 """
 from __future__ import annotations
 
@@ -36,8 +36,8 @@ from qdrant_client.models import (
     Fusion,
 )
 
-from memoryweave.config import QdrantSettings
-from memoryweave.models import MemoryRecord
+from persistag.config import QdrantSettings
+from persistag.models import MemoryRecord
 
 logger = logging.getLogger(__name__)
 
