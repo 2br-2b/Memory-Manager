@@ -16,13 +16,25 @@ When this is pressed, the AI will dismiss existing pending questions and create 
 
 It should be a button with the little arrow built in. If they press the button, it'll choose at random. If they choose the dropdown arrow, they can say "Ask me questions about...". At this point, they will give a prompt, and the AI will 1) ingest this, but also 2) generate a few questions based off of this and the user's tags to try to get further insight, whether that be factual questions, emotional, or whatever the human seems to be getting at.
 
+Sort questions by priority
+
+THe answer button should not be a checkmark. Right now, it looks like a yes/no answer to the question, not an "I want to answer" vs dismiss.
+
+When asking questions, the bot should have an option in settings to ask personality-based questions (or something similar). If this is enabled, the bot should sprinkle in one or two questions like "what are your goals in life" or something else it doesn't know. This should be disabled by default.
+
+Whenever it asks questions, the bot can first do a further query based on what it sees and ask for more facts to form the question, or to see if the question is already answered.
+
+The questions tag should default to the pending page, not all.
+
+When a question is auto answered, the bot should generate an answer to the question and store it.
+
 ---
 
 In the consolidation run, the ai should check for duplicate facts. If duplicate facts exist, they should be merged.
 
 ---
 
-To speed up processing, queries should be parallelized async wherever it's relevant.
+To speed up processing, queries should be parallelized wherever it's relevant. Feel free to split one background job into further jobs if relevant.
 
 The whole bot framework should be async when dealing with the AI model.
 
