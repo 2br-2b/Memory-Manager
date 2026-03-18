@@ -1,5 +1,5 @@
 # ── Stage 1: Python dependencies ─────────────────────────────
-FROM python:3.13-slim AS python-deps
+FROM python:3.14-slim AS python-deps
 
 # Pass --build-arg TORCH_BACKEND=cu124 (or cu121, etc.) for GPU prod builds.
 # Defaults to cpu for local/dev builds.
@@ -31,7 +31,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 RUN uv run --python /usr/local/bin/python3 python -c "from sentence_transformers import CrossEncoder; CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2'); print('Cross-encoder cached')"
 
 # ── Stage 2: Runtime ──────────────────────────────────────────
-FROM python:3.13-slim AS runtime
+FROM python:3.14-slim AS runtime
 
 WORKDIR /app
 
