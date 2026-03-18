@@ -94,7 +94,7 @@ def gettext(message: str, lang: str = "en") -> str:
 JSON locale files, one per language:
 
 ```
-ui/locales/
+src/apps/web-ui/locales/
   en.json    ← source (committed)
   fr.json    ← managed by Crowdin
   de.json
@@ -127,9 +127,9 @@ files:
     translation: /locales/%two_letters_code%/LC_MESSAGES/persistag.po
     type: gettext
 
-  # Stage 3 UI strings (add when ui/ directory exists)
-  # - source: /ui/locales/en.json
-  #   translation: /ui/locales/%two_letters_code%.json
+  # Stage 3 UI strings (add when the web UI locale directory exists)
+  # - source: /src/apps/web-ui/locales/en.json
+  #   translation: /src/apps/web-ui/locales/%two_letters_code%.json
   #   type: json
 ```
 

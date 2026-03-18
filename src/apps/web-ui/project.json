@@ -1,0 +1,38 @@
+{
+  "name": "web-ui",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "src/apps/web-ui/src",
+  "targets": {
+    "dev": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "src/apps/web-ui",
+        "command": "pnpm dev"
+      }
+    },
+    "build": {
+      "executor": "nx:run-commands",
+      "outputs": ["{workspaceRoot}/src/apps/web-ui/dist"],
+      "options": {
+        "cwd": "src/apps/web-ui",
+        "command": "pnpm build"
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "src/apps/web-ui",
+        "command": "pnpm lint"
+      }
+    },
+    "preview": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "src/apps/web-ui",
+        "command": "pnpm preview"
+      }
+    }
+  },
+  "tags": ["scope:web", "type:app"]
+}

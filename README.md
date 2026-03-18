@@ -1,6 +1,6 @@
 # PersisTag
 
-PersisTag is a self-hosted, long-term memory service for LLM agents. It ingests conversation turns, extracts and stores durable facts, and surfaces relevant memories at retrieval time — so your agents actually remember things across sessions. It exposes a REST API, an MCP server (14 tools for direct use with Claude Desktop / Claude Code), and a React management UI.
+PersisTag is a self-hosted, long-term memory service for LLM agents. It ingests conversation turns, extracts and stores durable facts, and surfaces relevant memories at retrieval time — so your agents actually remember things across sessions. It exposes a REST API, an MCP server (14 tools for direct use with Claude Desktop / Claude Code), and a React management UI. The repository is organized as an Nx workspace with JavaScript/TypeScript apps and packages under `src/apps/` and `src/packages/`, alongside the Python backend package in `src/persistag/`.
 
 ---
 
@@ -246,6 +246,20 @@ curl http://localhost:8005/api/v1/admin/stats/john \
 
 ---
 
+## Repository layout
+
+```text
+src/
+├── apps/
+│   └── web-ui/          # Nx-managed React/Vite app
+├── packages/
+│   ├── api-client/      # Shared TS client helpers for current/future apps
+│   └── api-types/       # Shared contract package for generated OpenAPI types
+└── persistag/           # Python FastAPI backend
+```
+
+Root JavaScript tooling lives in `package.json`, `pnpm-workspace.yaml`, and `nx.json`. Use `pnpm install` at the repo root to install workspace dependencies, then run Nx targets such as `pnpm nx run web-ui:dev`.
+
 ## Running tests
 
 ```bash
@@ -255,6 +269,10 @@ uv run pytest tests/unit/ -v
 # Integration tests (requires running Postgres + Qdrant + embedding model)
 docker compose --profile db up -d
 INTEGRATION_TESTS=1 uv run pytest tests/integration/ -v
+
+# Web UI typecheck via Nx
+pnpm install
+pnpm nx run web-ui:lint
 ```
 
 ---

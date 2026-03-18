@@ -109,7 +109,7 @@ Allows the pipeline LLM to call external MCP tools during its own AI procedures 
 
 ## Stage 4 — UI (COMPLETE)
 
-React + Vite + TypeScript UI in `ui/`. Connects to the PersisTag REST API via `VITE_API_BASE` env var (default `http://localhost:8005`).
+React + Vite + TypeScript UI in `src/apps/web-ui/`, managed through the Nx workspace. Connects to the PersisTag REST API via `VITE_API_BASE` env var (default `http://localhost:8005`).
 
 - [x] Memory browser (list, search, filter by tag/date/scope/category)
 - [x] Tag editor (tree view, merge, rename)

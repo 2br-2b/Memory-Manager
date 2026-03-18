@@ -12,7 +12,7 @@ PersisTag is a self-contained long-term memory service for LLM agents. It is bui
 
 - **Stage 1 + 1b (complete):** Core storage + ingestion pipeline + retrieval + data model hardening (enums, users table, clarification questions, bi-temporal schema, protected tag subtrees, coreference context) + minimal FastAPI test interface
 - **Stage 2 (next):** MCP server — any MCP-compatible host (Claude, N8n, OpenClaw, Cursor) connects without per-service integration work
-- **Stage 3 (complete):** Full management UI — graph view, tag editor, memory browser, clarification questions panel; React + Vite + TypeScript SPA in `ui/`
+- **Stage 3 (complete):** Full management UI — graph view, tag editor, memory browser, clarification questions panel; React + Vite + TypeScript SPA in `src/apps/web-ui/`, managed by the Nx workspace
 - **Stage 4 (planned):** Production hardening — Helm chart, HPA, consolidation CronJob, Prometheus
 
 The system stores memories in **Qdrant** (vector + sparse search) and **PostgreSQL** (relational metadata, tag ontology, episodic log, temporal records, job queue). There is no Redis dependency.
@@ -1814,7 +1814,7 @@ persistag/
 │   └── versions/
 │       └── 001_initial_schema.py   Full DDL — all tables, indexes, triggers
 │
-├── ui/                      ← Stage 3 (React + Vite, served as static files)
+├── src/apps/web-ui/         ← Stage 3 (React + Vite app, Nx-managed workspace project)
 │
 ├── tests/
 │   ├── __init__.py
@@ -1957,11 +1957,11 @@ services:
     profiles: [ui-dev]
     image: node:22-slim
     working_dir: /app
-    command: npm run dev -- --host
+    command: pnpm dev -- --host
     ports:
       - "5173:5173"
     volumes:
-      - ../ui:/app
+      - ../src/apps/web-ui:/app
       - /app/node_modules
     environment:
       VITE_API_BASE: http://localhost:8005
@@ -3585,10 +3585,10 @@ Two-panel layout: tree on the left, tag detail and memory list on the right.
 
 ### 24.6 API Client
 
-All API calls go through a typed client in `ui/src/api/client.ts`:
+All API calls go through a typed client in `src/apps/web-ui/src/api/client.ts`:
 
 ```typescript
-// ui/src/api/client.ts
+// src/apps/web-ui/src/api/client.ts
 
 const BASE = import.meta.env.VITE_API_BASE ?? '';
 const API  = `${BASE}/api/v1`;
@@ -3751,7 +3751,7 @@ GET /api/v1/admin/stats/{user_id}
 
 ```json
 {
-  "name": "persistag-ui",
+  "name": "@persistag/web-ui",
   "version": "0.1.0",
   "private": true,
   "scripts": {

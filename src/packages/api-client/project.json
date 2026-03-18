@@ -1,0 +1,24 @@
+{
+  "name": "api-client",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "library",
+  "sourceRoot": "src/packages/api-client/src",
+  "implicitDependencies": ["api-types"],
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "src/packages/api-client",
+        "command": "pnpm build"
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "src/packages/api-client",
+        "command": "pnpm lint"
+      }
+    }
+  },
+  "tags": ["scope:shared", "type:client"]
+}

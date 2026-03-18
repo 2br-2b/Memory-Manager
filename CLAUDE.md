@@ -129,17 +129,18 @@ POST /api/v1/retrieve
 
 ## UI
 
-React + Vite + TypeScript app in `ui/`. Uses Tailwind CSS, TanStack Query, React Router, and `@xyflow/react` for the graph view.
+React + Vite + TypeScript app in `src/apps/web-ui/`, managed as an Nx workspace application. Uses Tailwind CSS, TanStack Query, React Router, and `@xyflow/react` for the graph view.
 
 ```bash
 # Dev server (proxies /api, /openapi.json, /health → VITE_API_BASE)
-cd ui && npm install && npm run dev
+pnpm install
+pnpm nx run web-ui:dev
 
 # Type check
-cd ui && npm run lint
+pnpm nx run web-ui:lint
 
 # Production build
-cd ui && npm run build
+pnpm nx run web-ui:build
 ```
 
 `VITE_API_BASE` defaults to `http://localhost:8005`. The dev server runs on port 5173. In Docker, the `ui` service (profile `app`) sets `VITE_API_BASE=http://persistag:8005`.
