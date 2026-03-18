@@ -51,6 +51,31 @@ Guidelines:
 - memory_category "identity" for name/age/location; "trait" for personality; "value" for worldview beliefs
 - epistemological_status "fact" for verifiable statements; "opinion" for subjective assessments; "preference" for likes/dislikes
 - pinned=true only for identity-level facts (name, profession) or when user explicitly requests it
+
+
+IMPORTANCE
+
+Assign 1-10:
+
+9-10:
+- identity or explicit memory requests
+
+7-8:
+- stable traits, long-term preferences
+
+4-6:
+- useful but situational
+
+1-3:
+- trivial or temporary
+
+PINNED
+
+true ONLY if:
+- identity-level fact
+- explicit "remember this"
+
+Otherwise false
 """
 
 
