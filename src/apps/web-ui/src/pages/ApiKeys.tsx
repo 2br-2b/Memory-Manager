@@ -7,7 +7,7 @@ import {
   revokeApiKey,
   CreateApiKeyRequest,
 } from "../api/client";
-import { ApiKeyRecord } from "../types/api";
+import type { ApiKeyRecord } from "../api/client";
 
 function formatDate(iso: string | null): string {
   if (!iso) return "never";

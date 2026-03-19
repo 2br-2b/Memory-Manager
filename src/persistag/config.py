@@ -12,12 +12,15 @@ Examples:
 from __future__ import annotations
 
 from enum import StrEnum
+from pathlib import Path
 from typing import Optional
 
 from persistag.auth import AuthMode
 from persistag.models import ContradictionStrategy
 from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
 def _csv(v: str) -> list[str]:
@@ -240,6 +243,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="PERSISTAG_",
         env_nested_delimiter="__",
+        env_file=ENV_FILE,
+        env_file_encoding="utf-8",
     )
 
     storage: StorageSettings = Field(default_factory=StorageSettings)

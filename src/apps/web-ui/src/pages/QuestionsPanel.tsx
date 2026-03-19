@@ -4,7 +4,7 @@ import { useState } from "react";
 import { getQuestions } from "../api/client";
 import { useUserIdContext } from "../App";
 import QuestionCard from "../components/QuestionCard";
-import type { QuestionStatus } from "../types/api";
+import type { QuestionStatus } from "../api/client";
 
 const STATUS_OPTIONS: { value: QuestionStatus | ""; label: string }[] = [
   { value: "", label: "All" },

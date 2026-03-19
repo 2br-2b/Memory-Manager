@@ -265,6 +265,20 @@ class TagTree(BaseModel):
     roots: list[str]                   # root-level paths
 
 
+class QuestionsResponse(BaseModel):
+    questions: list[ClarificationQuestion]
+
+
+class AuthModeResponse(BaseModel):
+    mode: str
+
+
+class DeleteMemoriesResponse(BaseModel):
+    deleted: bool
+    memories: int
+    episodes: int
+
+
 # ─────────────────────────────────────────────────────────────
 # Ingestion job
 # ─────────────────────────────────────────────────────────────
@@ -439,3 +453,4 @@ class ApiKeyCreateResponse(BaseModel):
 
 
 # Models are defined in dependency order — no rebuild needed
+

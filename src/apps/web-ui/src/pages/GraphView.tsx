@@ -22,7 +22,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listMemories } from "../api/client";
 import { useUserIdContext } from "../App";
 import MemoryDetailModal from "../components/MemoryDetailModal";
-import type { MemoryCategory, MemoryRecord } from "../types/api";
+import type { MemoryCategory, MemoryRecord } from "../api/client";
 
 const INITIAL_LIMIT = 50;
 const NODE_W = 190;
@@ -279,7 +279,6 @@ function GraphCanvas({
         maxZoom={4}
         nodesDraggable
         panOnDrag
-        edgesUpdatable={false}
         edgesFocusable={false}
       >
         <Background variant={BackgroundVariant.Dots} color="#1f2937" gap={24} />

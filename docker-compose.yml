@@ -42,9 +42,9 @@ services:
     environment:
       VITE_API_BASE: http://persistag:8005
     volumes:
-      - ./ui:/app
+      - ./src/apps/web-ui:/app
       - /app/node_modules
-    command: ["sh", "-c", "npm install && npm run dev -- --host 0.0.0.0"]
+    command: ["sh", "-c", "corepack enable && pnpm install && pnpm dev -- --host 0.0.0.0"]
     depends_on:
       - persistag
     restart: unless-stopped

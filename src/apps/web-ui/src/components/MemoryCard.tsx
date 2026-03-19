@@ -1,5 +1,5 @@
 import { Pin, Tag } from "lucide-react";
-import type { MemoryRecord } from "../types/api";
+import type { MemoryRecord } from "../api/client";
 
 interface Props {
   memory: MemoryRecord;

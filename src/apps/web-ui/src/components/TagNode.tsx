@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, Lock, Merge, Plus, Tag } from "lucide-react";
 import { useState } from "react";
-import type { TagNode as TagNodeType } from "../types/api";
+import type { TagNode as TagNodeType } from "../api/client";
 
 const PROTECTED_PREFIXES = ["source.", "context.system."];
 

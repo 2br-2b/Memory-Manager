@@ -9,15 +9,15 @@ updates:
       dev-dependencies:
         dependency-type: "development"
 
-  # npm — frontend UI
+  # npm / pnpm workspace — frontend app + shared packages
   - package-ecosystem: "npm"
-    directory: "/ui"
+    directory: "/"
     schedule:
       interval: "weekly"
     groups:
-      ui-dependencies:
+      js-dependencies:
         dependency-type: "production"
-      ui-dev-dependencies:
+      js-dev-dependencies:
         dependency-type: "development"
 
   # Docker base images — Dockerfile

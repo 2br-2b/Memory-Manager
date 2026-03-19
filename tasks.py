@@ -195,7 +195,7 @@ def dev(c):
 @task
 def dev_ui(c):
     """Run the UI dev server locally (proxies to localhost:8005)."""
-    c.run("npm --prefix ui run dev", pty=False)
+    c.run("pnpm nx run web-ui:dev", pty=False)
 
 
 # ── Testing ───────────────────────────────────────────────────────────────────

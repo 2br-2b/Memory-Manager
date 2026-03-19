@@ -40,6 +40,9 @@ from persistag.models import (
     ApiKeyCreateRequest,
     ApiKeyCreateResponse,
     ApiKeyRecord,
+    AuthModeResponse,
+    ClarificationQuestion,
+    DeleteMemoriesResponse,
     IngestTurnRequest,
     IngestTurnResponse,
     JobStatus,
@@ -50,6 +53,7 @@ from persistag.models import (
     MemoryRecord,
     RetrieveRequest,
     RetrieveResponse,
+    TagTree,
     UserStats,
     CreateTagRequest,
     TagPatch,
@@ -57,7 +61,9 @@ from persistag.models import (
     QuestionStatus,
     QuestionPriority,
     QuestionPatch,
+    QuestionsResponse,
     ConversationSearchRequest,
+    ConsolidationStatus,
 )
 from persistag.processing.embedding import EmbeddingProvider, make_embedding_provider
 from persistag.processing.reranker import CrossEncoderReranker
@@ -317,11 +323,24 @@ def _get_user_id(http_request: Request) -> str:
     )
 
 
+def _resolve_requested_user_id(http_request: Request, requested_user_id: str | None) -> str:
+    """Resolve which user's data a request should operate on.
+
+    Admin-scoped callers may target any explicit user_id. User-scoped callers
+    are always restricted to their authenticated identity. In no-auth mode,
+    fall back to PERSISTAG_DEFAULT_USER_ID.
+    """
+    auth_scope: str = getattr(http_request.state, "auth_scope", "user")
+    if auth_scope == "admin" and requested_user_id:
+        return requested_user_id
+    return _get_user_id(http_request)
+
+
 # ─────────────────────────────────────────────────────────────
 # Health
 # ─────────────────────────────────────────────────────────────
 
-@app.get("/api/v1/auth/mode", tags=["auth"])
+@app.get("/api/v1/auth/mode", response_model=AuthModeResponse, tags=["auth"])
 async def auth_mode():
     """Return the current auth mode. Always public — used by the dashboard to decide whether to show the login screen."""
     return {"mode": state.settings.auth.mode}
@@ -433,6 +452,7 @@ async def retrieve(request: RetrieveRequest, http_request: Request):
 @app.get("/api/v1/memories", response_model=MemoryListResponse, tags=["memories"])
 async def list_memories(
     http_request: Request,
+    user_id: Optional[str] = Query(None),
     status: MemoryFilterStatus = Query(MemoryFilterStatus.VALID),
     memory_types: Optional[str] = Query(None, description="Comma-separated"),
     tags: Optional[str] = Query(None, description="Comma-separated"),
@@ -441,7 +461,7 @@ async def list_memories(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ):
-    user_id = _get_user_id(http_request)
+    user_id = _resolve_requested_user_id(http_request, user_id)
     types_list = memory_types.split(",") if memory_types else None
     tags_list = tags.split(",") if tags else None
 
@@ -477,7 +497,7 @@ async def get_memory(memory_id: str, http_request: Request):
     return memory
 
 
-@app.get("/api/v1/memories/{memory_id}/history", tags=["memories"])
+@app.get("/api/v1/memories/{memory_id}/history", response_model=list[MemoryRecord], tags=["memories"])
 async def get_memory_history(memory_id: str, http_request: Request):
     from uuid import UUID
     auth_scope: str = getattr(http_request.state, "auth_scope", "user")
@@ -513,7 +533,7 @@ async def invalidate_memory(memory_id: str, http_request: Request):
     return {"invalidated": True}
 
 
-@app.delete("/api/v1/memories", tags=["memories"])
+@app.delete("/api/v1/memories", response_model=DeleteMemoriesResponse, tags=["memories"])
 async def delete_all_memories(user_id: str, http_request: Request):
     """Hard-delete all memories for the given user_id.
 
@@ -570,7 +590,7 @@ async def _reembed_memory(memory: MemoryRecord) -> None:
 # Tags
 # ─────────────────────────────────────────────────────────────
 
-@app.get("/api/v1/tags", tags=["tags"])
+@app.get("/api/v1/tags", response_model=TagTree, tags=["tags"])
 async def list_tags(include_deprecated: bool = Query(False)) -> dict[str, object]:
     tree = await state.tag_cache.get_tree()
     if not tree:
@@ -659,14 +679,14 @@ async def merge_tag(path: str, request: MergeTagRequest, http_request: Request):
 # Questions
 # ─────────────────────────────────────────────────────────────
 
-@app.get("/api/v1/questions/", tags=["questions"])
+@app.get("/api/v1/questions/", response_model=QuestionsResponse, tags=["questions"])
 async def get_questions(http_request: Request, user_id: str, status: Optional[QuestionStatus] = None, priority: Optional[QuestionPriority] = None):
     require_own_user(http_request, user_id)
     questions = await state.postgres.get_questions(user_id, status, priority)
     return {"questions": questions}
 
 
-@app.patch("/api/v1/questions/{question_id}", tags=["questions"])
+@app.patch("/api/v1/questions/{question_id}", response_model=ClarificationQuestion, tags=["questions"])
 async def patch_question(question_id: str, patch: QuestionPatch, http_request: Request):
     """Update a clarification question's status (answer, dismiss, etc.)."""
     from uuid import UUID
@@ -779,7 +799,7 @@ async def revoke_api_key(key_id: str, http_request: Request):
     return {"revoked": True}
 
 
-@app.get("/api/v1/admin/consolidate/status", tags=["admin"])
+@app.get("/api/v1/admin/consolidate/status", response_model=ConsolidationStatus, tags=["admin"])
 async def consolidation_status(http_request: Request):
     require_admin(http_request)
     last = await state.postgres.get_last_consolidation_run()

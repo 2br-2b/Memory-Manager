@@ -1,5 +1,12 @@
 Web browser plugin to inject/scrape from claude.ai, chatgpt.com, etc.
 
+Right now, this extension works well; however, I have higher goals.
+
+
+RIght now, when you chat with an AI model in your browser, it can interact with the MCP, but it won't always pay attention.
+
+You should make a browser extension (firefox and Chromium) that 
+
 ---
 
 Claude Code plugin

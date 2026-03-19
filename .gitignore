@@ -206,6 +206,10 @@ logs/
 
 # Local scripts
 scripts/
+!scripts/
+scripts/*
+!scripts/generate-api-contracts.mjs
+!scripts/ingest_turns.py
 
 # Ruff stuff:
 .ruff_cache/
@@ -221,9 +225,12 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# UI — node_modules and local npm cache
-ui/node_modules/
-ui/.npm-cache/
+# Node / Nx workspace artifacts
+node_modules/
+.pnpm-store/
+.nx/
+src/apps/web-ui/node_modules/
+src/apps/web-ui/.npm-cache/
 .npm-cache/
-ui/dist/
+src/apps/web-ui/dist/
 .claude/*.local.*

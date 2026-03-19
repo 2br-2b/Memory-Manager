@@ -5,15 +5,14 @@ import { listMemories, listTags } from "../api/client";
 import { useUserIdContext } from "../App";
 import MemoryCard from "../components/MemoryCard";
 import MemoryDetailModal from "../components/MemoryDetailModal";
-import type { MemoryRecord, MemoryScope, MemoryType, TagNode } from "../types/api";
+import type { MemoryRecord, MemoryScope, MemoryType, TagNode } from "../api/client";
 
 const PAGE_SIZE = 20;
 
 const MEMORY_TYPES: MemoryType[] = [
   "episodic",
   "semantic",
-  "procedural",
-  "working",
+  "reflection",
 ];
 
 export default function MemoryBrowser() {

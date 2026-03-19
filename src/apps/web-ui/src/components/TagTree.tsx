@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, X } from "lucide-react";
 import { useState } from "react";
 import { createTag, mergeTag, renameTag } from "../api/client";
-import type { TagNode as TagNodeType } from "../types/api";
+import type { TagNode as TagNodeType } from "../api/client";
 import TagNodeComponent from "./TagNode";
 
 interface Props {
@@ -26,8 +26,6 @@ export default function TagTree({ tags }: Props) {
       createTag({
         path: inputValue.trim(),
         description: extraInput.trim() || undefined,
-        parent_path:
-          modal?.type === "create" ? modal.parentPath : undefined,
       }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["tags"] });
@@ -40,7 +38,7 @@ export default function TagTree({ tags }: Props) {
   const mergeMut = useMutation({
     mutationFn: () => {
       if (modal?.type !== "merge") throw new Error("not merge");
-      return mergeTag(modal.path, { into_path: inputValue.trim() });
+      return mergeTag(modal.path, { merge_into: inputValue.trim() });
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["tags"] });

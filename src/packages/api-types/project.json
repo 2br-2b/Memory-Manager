@@ -1,0 +1,30 @@
+{
+  "name": "api-types",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "library",
+  "sourceRoot": "src/packages/api-types/src",
+  "targets": {
+    "generate": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "src/packages/api-types",
+        "command": "pnpm generate"
+      }
+    },
+    "build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "src/packages/api-types",
+        "command": "pnpm build"
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "src/packages/api-types",
+        "command": "pnpm lint"
+      }
+    }
+  },
+  "tags": ["scope:shared", "type:contract"]
+}
