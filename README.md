@@ -260,6 +260,8 @@ src/
 
 Root JavaScript tooling lives in `package.json`, `pnpm-workspace.yaml`, and `nx.json`. Use `pnpm install` at the repo root to install workspace dependencies, then run Nx targets such as `pnpm nx run web-ui:dev`.
 
+The shared TypeScript API contract is generated from the Python FastAPI app. Run `pnpm generate:api-types` to refresh `@persistag/api-types`, or `pnpm check:api-types` to verify the generated files are current.
+
 ## Running tests
 
 ```bash

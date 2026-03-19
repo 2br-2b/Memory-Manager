@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle, Loader2, XCircle } from "lucide-react";
 import { useState } from "react";
 import { patchQuestion } from "../api/client";
-import type { ClarificationQuestion } from "../types/api";
+import type { ClarificationQuestion } from "../api/client";
 
 interface Props {
   question: ClarificationQuestion;

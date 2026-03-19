@@ -10,6 +10,8 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@persistag/api-client": "workspace:*",
+    "@persistag/api-types": "workspace:*",
     "@tanstack/react-query": "^5.90.21",
     "@xyflow/react": "^12.10.1",
     "d3-force": "^3.0.0",

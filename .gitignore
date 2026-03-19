@@ -206,6 +206,10 @@ logs/
 
 # Local scripts
 scripts/
+!scripts/
+scripts/*
+!scripts/generate-api-contracts.mjs
+!scripts/ingest_turns.py
 
 # Ruff stuff:
 .ruff_cache/

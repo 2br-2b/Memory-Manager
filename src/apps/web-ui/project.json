@@ -8,7 +8,7 @@
       "executor": "nx:run-commands",
       "options": {
         "cwd": "src/apps/web-ui",
-        "command": "pnpm dev"
+        "command": "node ../../../scripts/generate-api-contracts.mjs && pnpm dev"
       }
     },
     "build": {
@@ -16,14 +16,14 @@
       "outputs": ["{workspaceRoot}/src/apps/web-ui/dist"],
       "options": {
         "cwd": "src/apps/web-ui",
-        "command": "pnpm build"
+        "command": "node ../../../scripts/generate-api-contracts.mjs && pnpm build"
       }
     },
     "lint": {
       "executor": "nx:run-commands",
       "options": {
         "cwd": "src/apps/web-ui",
-        "command": "pnpm lint"
+        "command": "node ../../../scripts/generate-api-contracts.mjs && pnpm lint"
       }
     },
     "preview": {

@@ -3,7 +3,7 @@ import { AlertCircle, Loader2, Plus, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { createTag, listTags } from "../api/client";
 import TagTree from "../components/TagTree";
-import type { TagNode } from "../types/api";
+import type { TagNode } from "../api/client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 function countNodes(nodes: TagNode[]): number {

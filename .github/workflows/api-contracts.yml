@@ -1,0 +1,96 @@
+name: API Contracts
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  contract-safety:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.18.3
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Python deps
+        run: |
+          python -m pip install uv
+          uv sync --dev
+
+      - name: Install workspace deps
+        run: pnpm install --frozen-lockfile
+
+      - name: Regenerate API contracts
+        run: node scripts/generate-api-contracts.mjs
+
+      - name: Fail on generated drift
+        run: git diff --exit-code
+
+      - name: Typecheck workspace
+        run: pnpm lint
+
+  # Auto-fix job: runs only on PRs and commits a fix if the generated files
+  # are out of date. The commit is pushed back to the PR branch.
+  contract-autofix:
+    runs-on: ubuntu-latest
+    # Only run on PRs so we have a branch to push to.
+    if: github.event_name == 'pull_request'
+    # Only run if we have write access (skip forks).
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Check out the PR head branch (not the merge commit) so we can push back.
+          ref: ${{ github.head_ref }}
+          # Use a token with write access so the push triggers CI again.
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.18.3
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Python deps
+        run: |
+          python -m pip install uv
+          uv sync --dev
+
+      - name: Install workspace deps
+        run: pnpm install --frozen-lockfile
+
+      - name: Regenerate API contracts
+        run: node scripts/generate-api-contracts.mjs
+
+      - name: Commit and push if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if ! git diff --exit-code; then
+            git add src/packages/api-types/src/index.ts
+            git commit -m "chore: regenerate API contracts [skip ci]"
+            git push
+          else
+            echo "No contract drift — nothing to commit."
+          fi

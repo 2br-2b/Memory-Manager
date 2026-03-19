@@ -90,6 +90,17 @@ Redis was originally considered for tag caching, dedup locking, and the job queu
 └─────────────────────────────────────────────────────────────┘
 ```
 
+### TypeScript API Contracts
+
+The Nx workspace (`src/packages/`) ships two packages generated from the FastAPI OpenAPI schema:
+
+| Package | Contents |
+|---|---|
+| `@persistag/api-types` | Auto-generated Zod schemas + TypeScript types for every request/response model and every operation (path params, query params, request body, response). **Do not edit by hand.** |
+| `@persistag/api-client` | Typed HTTP client built on top of `@persistag/api-types`. Import from here in `web-ui`. |
+
+Run `node scripts/generate-api-contracts.mjs` after any change to `models.py`, route signatures, or `response_model=` annotations. CI (`.github/workflows/api-contracts.yml`) fails the build on drift.
+
 ### External Services
 
 | Service | Role | Deployment |

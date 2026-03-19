@@ -5,11 +5,13 @@
   "packageManager": "pnpm@10.18.3",
   "scripts": {
     "nx": "nx",
+    "generate:api-types": "node scripts/generate-api-contracts.mjs",
+    "check:api-types": "node scripts/generate-api-contracts.mjs --check",
     "dev:web-ui": "nx run web-ui:dev",
     "build:web-ui": "nx run web-ui:build",
     "lint:web-ui": "nx run web-ui:lint",
-    "build": "nx run-many -t build",
-    "lint": "nx run-many -t lint",
+    "build": "node scripts/generate-api-contracts.mjs && nx run-many -t build",
+    "lint": "node scripts/generate-api-contracts.mjs && nx run-many -t lint",
     "graph": "nx graph"
   },
   "devDependencies": {

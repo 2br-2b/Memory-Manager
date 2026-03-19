@@ -145,6 +145,28 @@ pnpm nx run web-ui:build
 
 `VITE_API_BASE` defaults to `http://localhost:8005`. The dev server runs on port 5173. In Docker, the `ui` service (profile `app`) sets `VITE_API_BASE=http://persistag:8005`.
 
+### API Contracts (auto-generated TypeScript types)
+
+`src/packages/api-types/src/index.ts` is **auto-generated** — do not edit it by hand. The FastAPI OpenAPI schema is the source of truth.
+
+```bash
+# Regenerate TypeScript types + Zod schemas from the FastAPI OpenAPI schema
+node scripts/generate-api-contracts.mjs
+
+# Check for drift without writing (used by CI)
+node scripts/generate-api-contracts.mjs --check
+
+# Override Python executable (e.g. outside a venv)
+PERSISTAG_PYTHON=/path/to/python node scripts/generate-api-contracts.mjs
+
+# Use a pre-exported OpenAPI JSON file instead of spawning Python
+PERSISTAG_OPENAPI_JSON_PATH=openapi.json node scripts/generate-api-contracts.mjs
+```
+
+Run the generator after any change to `models.py`, route signatures, or `response_model=` annotations. The CI workflow (`.github/workflows/api-contracts.yml`) fails the build if generated files are out of date or typecheck fails.
+
+The generated types are consumed by `src/packages/api-client/` (the typed HTTP client) and `src/apps/web-ui/` (the React app). There is no hand-written `src/apps/web-ui/src/types/api.ts` — it was removed; use `@persistag/api-types` instead.
+
 ## Localization (Crowdin)
 
 Translatable strings are marked with `_()` from `persistag.i18n` and extracted via `babel` into `.pot`/`.po` files. Crowdin syncs those files via the `crowdin.yml` config at the project root. The Stage 3 UI will use separate JSON locale files.
@@ -173,6 +195,17 @@ See `ai/LOCALIZATION.md` for the full plan: runtime locale selection, Crowdin `c
 - **Stub LLM** (`tests/fixtures/stub_llm.py`, `tests/fixtures/llm_responses.json`) — use for integration tests to avoid real LLM calls
 
 **Rule: always add unit tests for new functionality.** Every new module or significant feature gets a corresponding `tests/unit/test_<module>.py`. MCP server tools → `test_mcp_tools.py`. New service methods → extend the relevant unit test file. New config classes → extend `test_config.py`. Tests must pass with `uv run pytest tests/unit/ -v` before considering a feature complete.
+
+### Bulk Ingest Script
+
+`scripts/ingest_turns.py` is a development helper for seeding the API with test turns:
+
+```bash
+# Edit the TURNS list in the script, then:
+uv run python scripts/ingest_turns.py
+```
+
+It verifies the service is reachable, upserts the test user, then POSTs each turn to `POST /api/v1/ingest/turn` and prints the job status. Adjust `BASE_URL`, `USER_ID`, and `SESSION_ID` at the top of the file.
 
 ### Environment
 

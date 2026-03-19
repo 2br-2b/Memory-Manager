@@ -116,6 +116,8 @@ React + Vite + TypeScript UI in `src/apps/web-ui/`, managed through the Nx works
 - [x] Graph view (memory relationship visualization)
 - [x] Clarification questions panel (list pending questions, answer or dismiss)
 - [x] Connect to REST API
+- [x] **API contract generation** — `scripts/generate-api-contracts.mjs` generates `src/packages/api-types/src/index.ts` (Zod schemas + TypeScript types) from the FastAPI OpenAPI schema; `src/packages/api-client/` is now a fully typed HTTP client; hand-written `src/apps/web-ui/src/types/api.ts` removed; CI workflow (`.github/workflows/api-contracts.yml`) fails on contract drift
+- [x] **`response_model=` completions** — `AuthModeResponse`, `DeleteMemoriesResponse`, `QuestionsResponse` added to `models.py`; `response_model=` added to `GET /api/v1/auth/mode`, `GET /api/v1/memories/{id}/history`, `DELETE /api/v1/memories`, `GET /api/v1/tags`, `GET /api/v1/questions/`, `PATCH /api/v1/questions/{id}`, `GET /api/v1/admin/consolidate/status` so all endpoints emit clean OpenAPI schemas
 
 ---
 

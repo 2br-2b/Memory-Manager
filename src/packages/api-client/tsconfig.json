@@ -1,5 +1,6 @@
 {
   "compilerOptions": {
+    "baseUrl": ".",
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
@@ -7,7 +8,11 @@
     "declaration": true,
     "emitDeclarationOnly": true,
     "noEmit": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "paths": {
+      "@persistag/api-types": ["../api-types/src/index.ts"],
+      "zod": ["../../../node_modules/.pnpm/node_modules/zod"]
+    }
   },
   "include": ["src"]
 }

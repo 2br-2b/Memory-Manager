@@ -17,7 +17,7 @@ import {
   pinMemory,
   unpinMemory,
 } from "../api/client";
-import type { MemoryRecord } from "../types/api";
+import type { MemoryRecord } from "../api/client";
 
 interface Props {
   memory: MemoryRecord;

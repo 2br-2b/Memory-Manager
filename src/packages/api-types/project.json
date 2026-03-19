@@ -4,6 +4,13 @@
   "projectType": "library",
   "sourceRoot": "src/packages/api-types/src",
   "targets": {
+    "generate": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "src/packages/api-types",
+        "command": "pnpm generate"
+      }
+    },
     "build": {
       "executor": "nx:run-commands",
       "options": {
