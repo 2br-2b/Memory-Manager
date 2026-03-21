@@ -46,6 +46,9 @@ docker compose --profile db --profile app --profile llm up -d
 
 # Run database migrations only
 uv run python -c "import asyncio; from persistag.migrations import run_migrations; from persistag.config import get_settings; asyncio.run(run_migrations(get_settings().storage.postgres.dsn))"
+
+# Build the Claude Code hooks plugin (run after any change to src/apps/claude-hooks/src/)
+pnpm nx run claude-hooks:build
 ```
 
 ## Type Checking

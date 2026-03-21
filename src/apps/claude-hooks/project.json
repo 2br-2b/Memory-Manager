@@ -1,0 +1,31 @@
+{
+  "name": "claude-hooks",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "src/apps/claude-hooks/src",
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "outputs": ["{workspaceRoot}/src/apps/claude-hooks/dist"],
+      "options": {
+        "cwd": "src/apps/claude-hooks",
+        "command": "pnpm build"
+      }
+    },
+    "dev": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "src/apps/claude-hooks",
+        "command": "pnpm dev"
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "src/apps/claude-hooks",
+        "command": "pnpm lint"
+      }
+    }
+  },
+  "tags": ["scope:claude", "type:app"]
+}
