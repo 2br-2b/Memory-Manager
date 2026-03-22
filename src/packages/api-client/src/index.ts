@@ -1,15 +1,10 @@
 import { z } from "zod";
 import {
-  ApiKeyRecordSchema,
-  AuthModeApiV1AuthModeGetResponseSchema,
   ConsolidationStatusApiV1AdminConsolidateStatusGetResponseSchema,
-  CreateApiKeyApiV1AdminApiKeysPostRequestBody,
-  CreateApiKeyApiV1AdminApiKeysPostResponseSchema,
   CreateTagApiV1TagsPostRequestBody,
   GetMemoryApiV1MemoriesMemoryIdGetResponseSchema,
   GetMemoryHistoryApiV1MemoriesMemoryIdHistoryGetResponseSchema,
   GetQuestionsApiV1QuestionsGetResponseSchema,
-  ListApiKeysApiV1AdminApiKeysGetResponseSchema,
   ListMemoriesApiV1MemoriesGetResponseSchema,
   ListTagsApiV1TagsGetResponseSchema,
   MergeTagApiV1TagsPathMergePostRequestBody,
@@ -34,7 +29,6 @@ import {
 
 export interface ApiClientOptions {
   baseUrl: string;
-  apiKey?: string;
 }
 
 export type TagNode = {
@@ -91,23 +85,9 @@ export interface ClarificationQuestion {
   answer?: string | null;
 }
 
-export interface ApiKeyRecord {
-  id: string;
-  name: string;
-  user_id: string;
-  key_prefix: string;
-  created_at: string;
-  last_used_at: string | null;
-  revoked_at: string | null;
-}
-
 export interface ConsolidationStatusResponse {
   last_run: string | null;
   current_run: string | null;
-}
-
-export interface AuthModeResponse {
-  mode: "none" | "api_key";
 }
 
 export type {
@@ -136,7 +116,7 @@ export function createApiClient(options: ApiClientOptions): {
       return new URL(pathname, options.baseUrl).toString();
     },
     headers() {
-      return options.apiKey ? { "X-API-Key": options.apiKey } : ({} as HeadersInit);
+      return {} as HeadersInit;
     },
   };
 }
@@ -157,16 +137,10 @@ function operationUrl(
 async function request(
   url: string,
   options?: RequestInit,
-  apiKeyResolver?: () => string | null
 ): Promise<unknown> {
-  const apiKey = apiKeyResolver?.();
-  const authHeaders: Record<string, string> = apiKey
-    ? { Authorization: `Bearer ${apiKey}` }
-    : {};
   const response = await fetch(url, {
     headers: {
       "Content-Type": "application/json",
-      ...authHeaders,
       ...(options?.headers ?? {}),
     },
     ...options,
@@ -243,13 +217,6 @@ function buildTagTree(
   return roots.slice().sort().map(toNode);
 }
 
-function getStoredApiKey(): string | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  return window.localStorage.getItem("persistag_api_key");
-}
-
 function normalizeMemory(record: z.infer<typeof GetMemoryApiV1MemoriesMemoryIdGetResponseSchema>): MemoryRecord {
   return {
     id: record.id ?? "",
@@ -293,20 +260,6 @@ function normalizeQuestion(
   };
 }
 
-function normalizeApiKey(
-  record: z.infer<typeof ApiKeyRecordSchema>
-): ApiKeyRecord {
-  return {
-    id: record.id,
-    name: record.name,
-    user_id: record.user_id,
-    key_prefix: record.key_prefix,
-    created_at: record.created_at,
-    last_used_at: record.last_used_at ?? null,
-    revoked_at: record.revoked_at ?? null,
-  };
-}
-
 function normalizeConsolidationRun(value: unknown): string | null {
   if (!value) return null;
   if (typeof value === "string") return value;
@@ -344,8 +297,6 @@ export async function listMemories(params: ListMemoriesParams) {
 
   const raw = await request(
     operationUrl(operations.list_memories_api_v1_memories_get, undefined, searchParams),
-    undefined,
-    getStoredApiKey
   );
   const parsed = parse(ListMemoriesApiV1MemoriesGetResponseSchema, raw);
   return {
@@ -359,8 +310,6 @@ export async function getMemory(id: string) {
     operationUrl(operations.get_memory_api_v1_memories__memory_id__get, {
       memory_id: id,
     }),
-    undefined,
-    getStoredApiKey
   );
   return normalizeMemory(parse(GetMemoryApiV1MemoriesMemoryIdGetResponseSchema, raw));
 }
@@ -370,8 +319,6 @@ export async function getMemoryHistory(id: string) {
     operationUrl(operations.get_memory_history_api_v1_memories__memory_id__history_get, {
       memory_id: id,
     }),
-    undefined,
-    getStoredApiKey
   );
   return parse(GetMemoryHistoryApiV1MemoriesMemoryIdHistoryGetResponseSchema, raw).map(normalizeMemory);
 }
@@ -382,7 +329,6 @@ export async function patchMemory(id: string, patch: PatchMemoryApiV1MemoriesMem
       memory_id: id,
     }),
     { method: "PATCH", body: JSON.stringify(patch) },
-    getStoredApiKey
   );
   return normalizeMemory(parse(PatchMemoryApiV1MemoriesMemoryIdPatchResponseSchema, raw));
 }
@@ -393,7 +339,6 @@ export async function invalidateMemory(id: string): Promise<void> {
       memory_id: id,
     }),
     { method: "DELETE" },
-    getStoredApiKey
   );
 }
 
@@ -402,7 +347,6 @@ export async function deleteAllMemories(userId: string) {
   const raw = await request(
     operationUrl(operations.delete_all_memories_api_v1_memories_delete, undefined, searchParams),
     { method: "DELETE" },
-    getStoredApiKey
   );
   return parse(DeleteAllMemoriesApiV1MemoriesDeleteResponseSchema, raw);
 }
@@ -413,7 +357,6 @@ export async function pinMemory(id: string) {
       memory_id: id,
     }),
     { method: "POST" },
-    getStoredApiKey
   );
   return normalizeMemory(parse(PinMemoryApiV1MemoriesMemoryIdPinPostResponseSchema, raw));
 }
@@ -424,7 +367,6 @@ export async function unpinMemory(id: string) {
       memory_id: id,
     }),
     { method: "POST" },
-    getStoredApiKey
   );
   return normalizeMemory(parse(UnpinMemoryApiV1MemoriesMemoryIdUnpinPostResponseSchema, raw));
 }
@@ -432,8 +374,6 @@ export async function unpinMemory(id: string) {
 export async function listTags(): Promise<TagNode[]> {
   const raw = await request(
     operationUrl(operations.list_tags_api_v1_tags_get),
-    undefined,
-    getStoredApiKey
   );
   const parsed = parse(ListTagsApiV1TagsGetResponseSchema, raw);
   return buildTagTree(parsed.nodes, parsed.roots);
@@ -443,7 +383,6 @@ export async function createTag(data: CreateTagApiV1TagsPostRequestBody): Promis
   await request(
     operationUrl(operations.create_tag_api_v1_tags_post),
     { method: "POST", body: JSON.stringify(data) },
-    getStoredApiKey
   );
 }
 
@@ -451,7 +390,6 @@ export async function mergeTag(pathValue: string, body: MergeTagApiV1TagsPathMer
   await request(
     operationUrl(operations.merge_tag_api_v1_tags__path__merge_post, { path: pathValue }),
     { method: "POST", body: JSON.stringify(body) },
-    getStoredApiKey
   );
 }
 
@@ -459,17 +397,14 @@ export async function renameTag(pathValue: string, description: string): Promise
   await request(
     operationUrl(operations.update_tag_api_v1_tags__path__patch, { path: pathValue }),
     { method: "PATCH", body: JSON.stringify({ description }) },
-    getStoredApiKey
   );
 }
 
-export async function getQuestions(userId: string, status?: QuestionStatus) {
-  const searchParams = new URLSearchParams({ user_id: userId });
+export async function getQuestions(status?: QuestionStatus) {
+  const searchParams = new URLSearchParams();
   if (status) searchParams.set("status", status);
   const raw = await request(
     operationUrl(operations.get_questions_api_v1_questions__get, undefined, searchParams),
-    undefined,
-    getStoredApiKey
   );
   const parsed = parse(GetQuestionsApiV1QuestionsGetResponseSchema, raw);
   return parsed.questions.map(normalizeQuestion);
@@ -481,7 +416,6 @@ export async function patchQuestion(id: string, patch: PatchQuestionApiV1Questio
       question_id: id,
     }),
     { method: "PATCH", body: JSON.stringify(patch) },
-    getStoredApiKey
   );
   return normalizeQuestion(parse(PatchQuestionApiV1QuestionsQuestionIdPatchResponseSchema, raw));
 }
@@ -491,8 +425,6 @@ export async function getUserStats(userId: string) {
     operationUrl(operations.user_stats_api_v1_admin_stats__user_id__get, {
       user_id: userId,
     }),
-    undefined,
-    getStoredApiKey
   );
   return parse(UserStatsApiV1AdminStatsUserIdGetResponseSchema, raw);
 }
@@ -500,8 +432,6 @@ export async function getUserStats(userId: string) {
 export async function getConsolidationStatus() {
   const raw = await request(
     operationUrl(operations.consolidation_status_api_v1_admin_consolidate_status_get),
-    undefined,
-    getStoredApiKey
   );
   const parsed = parse(ConsolidationStatusApiV1AdminConsolidateStatusGetResponseSchema, raw);
   return {
@@ -514,57 +444,6 @@ export async function triggerConsolidation(): Promise<void> {
   await request(
     operationUrl(operations.trigger_consolidation_api_v1_admin_consolidate_post),
     { method: "POST" },
-    getStoredApiKey
-  );
-}
-
-export async function getAuthMode() {
-  const raw = await request(
-    operationUrl(operations.auth_mode_api_v1_auth_mode_get),
-    undefined,
-    getStoredApiKey
-  );
-  const parsed = parse(AuthModeApiV1AuthModeGetResponseSchema, raw) as { mode?: string };
-  return {
-    mode: parsed.mode === "none" ? "none" : "api_key",
-  } satisfies AuthModeResponse;
-}
-
-export async function listApiKeys(userId?: string) {
-  const searchParams = new URLSearchParams();
-  if (userId) searchParams.set("user_id", userId);
-  const raw = await request(
-    operationUrl(operations.list_api_keys_api_v1_admin_api_keys_get, undefined, searchParams),
-    undefined,
-    getStoredApiKey
-  );
-  return parse(ListApiKeysApiV1AdminApiKeysGetResponseSchema, raw).map(normalizeApiKey);
-}
-
-export type CreateApiKeyRequest = CreateApiKeyApiV1AdminApiKeysPostRequestBody;
-
-export interface CreateApiKeyResponse {
-  key: string;
-  record: z.infer<typeof ApiKeyRecordSchema>;
-}
-
-export async function createApiKey(body: CreateApiKeyApiV1AdminApiKeysPostRequestBody): Promise<CreateApiKeyResponse> {
-  const raw = await request(
-    operationUrl(operations.create_api_key_api_v1_admin_api_keys_post),
-    { method: "POST", body: JSON.stringify(body) },
-    getStoredApiKey
-  );
-  const parsed = parse(CreateApiKeyApiV1AdminApiKeysPostResponseSchema, raw);
-  return { key: parsed.key, record: normalizeApiKey(parsed.record) };
-}
-
-export async function revokeApiKey(keyId: string): Promise<void> {
-  await request(
-    operationUrl(operations.revoke_api_key_api_v1_admin_api_keys__key_id__delete, {
-      key_id: keyId,
-    }),
-    { method: "DELETE" },
-    getStoredApiKey
   );
 }
 

@@ -15,7 +15,6 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Optional
 
-from persistag.auth import AuthMode
 from persistag.models import ContradictionStrategy
 from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -192,24 +191,17 @@ class PipelineMCPSettings(BaseSettings):
 
 class AuthSettings(BaseSettings):
     """
-    pydantic-settings ≥2.13 requires list fields to be JSON-encoded in env vars
-    (e.g. '["a","b"]'). To keep the friendlier comma-separated format documented
-    in .env.example, we store these two fields as str and expose them as list
-    properties so all call sites continue to work unchanged.
+    Auth is handled entirely by an upstream reverse proxy.
+    Configure which header carries the authenticated user identity.
     """
     model_config = SettingsConfigDict(env_prefix="PERSISTAG_AUTH__")
 
-    mode: AuthMode = AuthMode.NONE
-    # pydantic-settings ≥2.13 requires list fields to be JSON-encoded in env.
-    # We store these as str and parse via properties so .env stays user-friendly.
-    # The field_validator below also accepts list[str] so tests can pass lists directly.
-    api_keys: str = Field(default="")
+    # Header injected by the reverse proxy containing the authenticated user id.
+    # Common values: X-User-Id, X-Forwarded-User, Remote-User
+    user_id_header: str = "X-User-Id"
     allowed_origins: str = Field(default="http://localhost:5173,http://localhost:5174")
-    # proxy mode settings — proxy_header is required when mode=proxy (no default by design)
-    proxy_header: Optional[str] = None
-    proxy_admin_group: Optional[str] = None
 
-    @field_validator("api_keys", "allowed_origins", mode="before")
+    @field_validator("allowed_origins", mode="before")
     @classmethod
     def _coerce_csv(cls, v: str | list[str] | None) -> str:
         if isinstance(v, list):
@@ -219,18 +211,8 @@ class AuthSettings(BaseSettings):
         return v
 
     @property
-    def api_keys_list(self) -> list[str]:
-        return _csv(self.api_keys)
-
-    @property
     def allowed_origins_list(self) -> list[str]:
         return _csv(self.allowed_origins)
-
-    def model_post_init(self, __context: object) -> None:
-        if self.mode == "proxy" and self.proxy_header is None:
-            raise ValueError(
-                "PERSISTAG_AUTH__PROXY_HEADER is required when PERSISTAG_AUTH__MODE=proxy"
-            )
 
 
 class LoggingSettings(BaseModel):

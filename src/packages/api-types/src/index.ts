@@ -4,39 +4,6 @@ import { z } from "zod";
 
 export const OpenApiVersion = "3.1.0";
 
-export const ApiKeyCreateRequestSchema = z.object({
-  "name": z.string(),
-  "user_id": z.string(),
-  "scope": z.lazy(() => ApiKeyScopeSchema).optional()
-});
-export type ApiKeyCreateRequest = z.infer<typeof ApiKeyCreateRequestSchema>;
-
-export const ApiKeyCreateResponseSchema = z.object({
-  "key": z.string(),
-  "record": z.lazy(() => ApiKeyRecordSchema)
-});
-export type ApiKeyCreateResponse = z.infer<typeof ApiKeyCreateResponseSchema>;
-
-export const ApiKeyRecordSchema = z.object({
-  "id": z.string(),
-  "name": z.string(),
-  "user_id": z.string(),
-  "key_prefix": z.string(),
-  "scope": z.lazy(() => ApiKeyScopeSchema).optional(),
-  "created_at": z.string(),
-  "last_used_at": z.string().nullable().optional(),
-  "revoked_at": z.string().nullable().optional()
-});
-export type ApiKeyRecord = z.infer<typeof ApiKeyRecordSchema>;
-
-export const ApiKeyScopeSchema = z.enum(["user", "admin"]);
-export type ApiKeyScope = z.infer<typeof ApiKeyScopeSchema>;
-
-export const AuthModeResponseSchema = z.object({
-  "mode": z.string()
-});
-export type AuthModeResponse = z.infer<typeof AuthModeResponseSchema>;
-
 export const ClarificationQuestionSchema = z.object({
   "id": z.string().optional(),
   "user_id": z.string(),
@@ -305,14 +272,6 @@ export const ValidationErrorSchema = z.object({
 });
 export type ValidationError = z.infer<typeof ValidationErrorSchema>;
 
-export const AuthModeApiV1AuthModeGetPathParamsSchema = z.object({});
-export type AuthModeApiV1AuthModeGetPathParams = z.infer<typeof AuthModeApiV1AuthModeGetPathParamsSchema>;
-export const AuthModeApiV1AuthModeGetQuerySchema = z.object({});
-export type AuthModeApiV1AuthModeGetQuery = z.infer<typeof AuthModeApiV1AuthModeGetQuerySchema>;
-export type AuthModeApiV1AuthModeGetRequestBody = undefined;
-export const AuthModeApiV1AuthModeGetResponseSchema = z.lazy(() => AuthModeResponseSchema);
-export type AuthModeApiV1AuthModeGetResponse = z.infer<typeof AuthModeApiV1AuthModeGetResponseSchema>;
-
 export const HealthHealthGetPathParamsSchema = z.object({});
 export type HealthHealthGetPathParams = z.infer<typeof HealthHealthGetPathParamsSchema>;
 export const HealthHealthGetQuerySchema = z.object({});
@@ -499,7 +458,6 @@ export type MergeTagApiV1TagsPathMergePostResponse = z.infer<typeof MergeTagApiV
 export const GetQuestionsApiV1QuestionsGetPathParamsSchema = z.object({});
 export type GetQuestionsApiV1QuestionsGetPathParams = z.infer<typeof GetQuestionsApiV1QuestionsGetPathParamsSchema>;
 export const GetQuestionsApiV1QuestionsGetQuerySchema = z.object({
-  "user_id": z.string(),
   "status": z.lazy(() => QuestionStatusSchema).nullable().optional(),
   "priority": z.lazy(() => QuestionPrioritySchema).nullable().optional()
 });
@@ -559,35 +517,6 @@ export type DeleteUserApiV1AdminUserUserIdDeleteRequestBody = undefined;
 export const DeleteUserApiV1AdminUserUserIdDeleteResponseSchema = z.unknown();
 export type DeleteUserApiV1AdminUserUserIdDeleteResponse = z.infer<typeof DeleteUserApiV1AdminUserUserIdDeleteResponseSchema>;
 
-export const CreateApiKeyApiV1AdminApiKeysPostPathParamsSchema = z.object({});
-export type CreateApiKeyApiV1AdminApiKeysPostPathParams = z.infer<typeof CreateApiKeyApiV1AdminApiKeysPostPathParamsSchema>;
-export const CreateApiKeyApiV1AdminApiKeysPostQuerySchema = z.object({});
-export type CreateApiKeyApiV1AdminApiKeysPostQuery = z.infer<typeof CreateApiKeyApiV1AdminApiKeysPostQuerySchema>;
-export const CreateApiKeyApiV1AdminApiKeysPostRequestBodySchema = z.lazy(() => ApiKeyCreateRequestSchema);
-export type CreateApiKeyApiV1AdminApiKeysPostRequestBody = z.infer<typeof CreateApiKeyApiV1AdminApiKeysPostRequestBodySchema>;
-export const CreateApiKeyApiV1AdminApiKeysPostResponseSchema = z.lazy(() => ApiKeyCreateResponseSchema);
-export type CreateApiKeyApiV1AdminApiKeysPostResponse = z.infer<typeof CreateApiKeyApiV1AdminApiKeysPostResponseSchema>;
-
-export const ListApiKeysApiV1AdminApiKeysGetPathParamsSchema = z.object({});
-export type ListApiKeysApiV1AdminApiKeysGetPathParams = z.infer<typeof ListApiKeysApiV1AdminApiKeysGetPathParamsSchema>;
-export const ListApiKeysApiV1AdminApiKeysGetQuerySchema = z.object({
-  "user_id": z.string().nullable().optional()
-});
-export type ListApiKeysApiV1AdminApiKeysGetQuery = z.infer<typeof ListApiKeysApiV1AdminApiKeysGetQuerySchema>;
-export type ListApiKeysApiV1AdminApiKeysGetRequestBody = undefined;
-export const ListApiKeysApiV1AdminApiKeysGetResponseSchema = z.array(z.lazy(() => ApiKeyRecordSchema));
-export type ListApiKeysApiV1AdminApiKeysGetResponse = z.infer<typeof ListApiKeysApiV1AdminApiKeysGetResponseSchema>;
-
-export const RevokeApiKeyApiV1AdminApiKeysKeyIdDeletePathParamsSchema = z.object({
-  "key_id": z.string()
-});
-export type RevokeApiKeyApiV1AdminApiKeysKeyIdDeletePathParams = z.infer<typeof RevokeApiKeyApiV1AdminApiKeysKeyIdDeletePathParamsSchema>;
-export const RevokeApiKeyApiV1AdminApiKeysKeyIdDeleteQuerySchema = z.object({});
-export type RevokeApiKeyApiV1AdminApiKeysKeyIdDeleteQuery = z.infer<typeof RevokeApiKeyApiV1AdminApiKeysKeyIdDeleteQuerySchema>;
-export type RevokeApiKeyApiV1AdminApiKeysKeyIdDeleteRequestBody = undefined;
-export const RevokeApiKeyApiV1AdminApiKeysKeyIdDeleteResponseSchema = z.unknown();
-export type RevokeApiKeyApiV1AdminApiKeysKeyIdDeleteResponse = z.infer<typeof RevokeApiKeyApiV1AdminApiKeysKeyIdDeleteResponseSchema>;
-
 export const ConsolidationStatusApiV1AdminConsolidateStatusGetPathParamsSchema = z.object({});
 export type ConsolidationStatusApiV1AdminConsolidateStatusGetPathParams = z.infer<typeof ConsolidationStatusApiV1AdminConsolidateStatusGetPathParamsSchema>;
 export const ConsolidationStatusApiV1AdminConsolidateStatusGetQuerySchema = z.object({});
@@ -605,7 +534,6 @@ export const TriggerConsolidationApiV1AdminConsolidatePostResponseSchema = z.unk
 export type TriggerConsolidationApiV1AdminConsolidatePostResponse = z.infer<typeof TriggerConsolidationApiV1AdminConsolidatePostResponseSchema>;
 
 export const operations = {
-  auth_mode_api_v1_auth_mode_get: { method: "GET", path: "/api/v1/auth/mode" },
   health_health_get: { method: "GET", path: "/health" },
   ready_ready_get: { method: "GET", path: "/ready" },
   ingest_turn_api_v1_ingest_turn_post: { method: "POST", path: "/api/v1/ingest/turn" },
@@ -630,9 +558,6 @@ export const operations = {
   search_conversations_api_v1_conversations_search_post: { method: "POST", path: "/api/v1/conversations/search" },
   user_stats_api_v1_admin_stats__user_id__get: { method: "GET", path: "/api/v1/admin/stats/{user_id}" },
   delete_user_api_v1_admin_user__user_id__delete: { method: "DELETE", path: "/api/v1/admin/user/{user_id}" },
-  create_api_key_api_v1_admin_api_keys_post: { method: "POST", path: "/api/v1/admin/api-keys" },
-  list_api_keys_api_v1_admin_api_keys_get: { method: "GET", path: "/api/v1/admin/api-keys" },
-  revoke_api_key_api_v1_admin_api_keys__key_id__delete: { method: "DELETE", path: "/api/v1/admin/api-keys/{key_id}" },
   consolidation_status_api_v1_admin_consolidate_status_get: { method: "GET", path: "/api/v1/admin/consolidate/status" },
   trigger_consolidation_api_v1_admin_consolidate_post: { method: "POST", path: "/api/v1/admin/consolidate" }
 } as const;

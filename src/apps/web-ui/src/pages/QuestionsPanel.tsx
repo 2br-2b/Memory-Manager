@@ -21,7 +21,7 @@ export default function QuestionsPanel() {
   const questionsQuery = useQuery({
     queryKey: ["questions", userId, statusFilter],
     queryFn: () =>
-      getQuestions(userId, statusFilter || undefined),
+      getQuestions(statusFilter || undefined),
     enabled: !!userId,
   });
 

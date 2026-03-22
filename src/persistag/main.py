@@ -22,7 +22,7 @@ from starlette.middleware.base import BaseHTTPMiddleware as _BaseHTTPMiddleware
 from starlette.middleware.base import RequestResponseEndpoint as _RequestResponseEndpoint
 from starlette.responses import Response as _Response
 
-from persistag.auth import AuthMiddleware, require_admin, require_own_user
+from persistag.auth import AuthMiddleware
 from persistag.config import get_settings, LogFormat, Settings
 from persistag.ratelimit import RateLimitMiddleware
 from persistag.metrics import (
@@ -37,10 +37,6 @@ from persistag.metrics import (
 from persistag.jobs.worker import IngestionWorker, periodic_qdrant_resync
 from persistag.llm.pipeline import PipelineLLMProvider
 from persistag.models import (
-    ApiKeyCreateRequest,
-    ApiKeyCreateResponse,
-    ApiKeyRecord,
-    AuthModeResponse,
     ClarificationQuestion,
     DeleteMemoriesResponse,
     IngestTurnRequest,
@@ -239,11 +235,11 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().auth.allowed_origins_list,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
-    allow_headers=["Authorization", "X-Api-Key", "Content-Type"],
+    allow_headers=["Content-Type"],
 )
 app.add_middleware(
     AuthMiddleware,
-    get_postgres=lambda: state.postgres if hasattr(state, "postgres") else None,
+    user_id_header=get_settings().auth.user_id_header,
 )
 
 
@@ -305,46 +301,21 @@ app.mount("/mcp", _mcp_asgi_app)
 # ─────────────────────────────────────────────────────────────
 
 def _get_user_id(http_request: Request) -> str:
-    """Resolve the caller's user_id from auth state.
-
-    - api_key / proxy mode: returns the user_id bound to the key/header
-    - none mode (local dev): returns PERSISTAG_DEFAULT_USER_ID
-    Raises 401 if neither is available.
-    """
+    """Return the user_id set by AuthMiddleware from the proxy identity header."""
     uid: str | None = getattr(http_request.state, "auth_user_id", None)
     if uid:
         return uid
-    default = state.settings.default_user_id
-    if default:
-        return default
-    raise HTTPException(
-        status_code=401,
-        detail="Cannot determine user identity. Set PERSISTAG_DEFAULT_USER_ID for no-auth mode.",
-    )
+    raise HTTPException(status_code=401, detail="Missing user identity.")
 
 
-def _resolve_requested_user_id(http_request: Request, requested_user_id: str | None) -> str:
-    """Resolve which user's data a request should operate on.
-
-    Admin-scoped callers may target any explicit user_id. User-scoped callers
-    are always restricted to their authenticated identity. In no-auth mode,
-    fall back to PERSISTAG_DEFAULT_USER_ID.
-    """
-    auth_scope: str = getattr(http_request.state, "auth_scope", "user")
-    if auth_scope == "admin" and requested_user_id:
-        return requested_user_id
+def _resolve_requested_user_id(http_request: Request, _requested_user_id: str | None) -> str:
+    """Return the authenticated user_id; ignore any caller-supplied user_id override."""
     return _get_user_id(http_request)
 
 
 # ─────────────────────────────────────────────────────────────
 # Health
 # ─────────────────────────────────────────────────────────────
-
-@app.get("/api/v1/auth/mode", response_model=AuthModeResponse, tags=["auth"])
-async def auth_mode():
-    """Return the current auth mode. Always public — used by the dashboard to decide whether to show the login screen."""
-    return {"mode": state.settings.auth.mode}
-
 
 @app.get("/health", tags=["health"])
 async def health():
@@ -631,8 +602,7 @@ async def get_tag(path: str):
 
 
 @app.post("/api/v1/tags", tags=["tags"])
-async def create_tag(request: CreateTagRequest, http_request: Request):
-    require_admin(http_request)
+async def create_tag(request: CreateTagRequest):
     parts = request.path.split(".")
     if len(parts) > 5:
         raise HTTPException(status_code=400, detail="Tag depth exceeds maximum (5)")
@@ -647,8 +617,7 @@ async def create_tag(request: CreateTagRequest, http_request: Request):
 
 
 @app.patch("/api/v1/tags/{path:path}", tags=["tags"])
-async def update_tag(path: str, patch: TagPatch, http_request: Request):
-    require_admin(http_request)
+async def update_tag(path: str, patch: TagPatch):
     _validate_tag_path(path)
     node = await state.postgres.update_tag(path, patch.description)
     if not node:
@@ -658,8 +627,7 @@ async def update_tag(path: str, patch: TagPatch, http_request: Request):
 
 
 @app.post("/api/v1/tags/{path:path}/merge", tags=["tags"])
-async def merge_tag(path: str, request: MergeTagRequest, http_request: Request):
-    require_admin(http_request)
+async def merge_tag(path: str, request: MergeTagRequest):
     _validate_tag_path(path)
     source = await state.postgres.get_tag_node(path)
     if not source:
@@ -680,9 +648,8 @@ async def merge_tag(path: str, request: MergeTagRequest, http_request: Request):
 # ─────────────────────────────────────────────────────────────
 
 @app.get("/api/v1/questions/", response_model=QuestionsResponse, tags=["questions"])
-async def get_questions(http_request: Request, user_id: str, status: Optional[QuestionStatus] = None, priority: Optional[QuestionPriority] = None):
-    require_own_user(http_request, user_id)
-    questions = await state.postgres.get_questions(user_id, status, priority)
+async def get_questions(http_request: Request, status: Optional[QuestionStatus] = None, priority: Optional[QuestionPriority] = None):
+    questions = await state.postgres.get_questions(_get_user_id(http_request), status, priority)
     return {"questions": questions}
 
 
@@ -690,11 +657,8 @@ async def get_questions(http_request: Request, user_id: str, status: Optional[Qu
 async def patch_question(question_id: str, patch: QuestionPatch, http_request: Request):
     """Update a clarification question's status (answer, dismiss, etc.)."""
     from uuid import UUID
-    auth_scope: str = getattr(http_request.state, "auth_scope", "user")
-    auth_user_id: str | None = getattr(http_request.state, "auth_user_id", None)
-    filter_user_id = None if auth_scope == "admin" else auth_user_id
     updated = await state.postgres.update_question_status(
-        UUID(question_id), patch.status, patch.answer, user_id=filter_user_id
+        UUID(question_id), patch.status, patch.answer, user_id=_get_user_id(http_request)
     )
     if not updated:
         raise HTTPException(status_code=404, detail="Question not found")
@@ -744,72 +708,26 @@ async def search_conversations(request: ConversationSearchRequest, http_request:
 # ─────────────────────────────────────────────────────────────
 
 @app.get("/api/v1/admin/stats/{user_id}", response_model=UserStats, tags=["admin"])
-async def user_stats(user_id: str, http_request: Request):
-    require_admin(http_request)
+async def user_stats(user_id: str):
     return await state.postgres.get_user_stats(user_id)
 
 
 @app.delete("/api/v1/admin/user/{user_id}", tags=["admin"])
-async def delete_user(user_id: str, http_request: Request):
-    require_admin(http_request)
+async def delete_user(user_id: str):
     await state.qdrant.delete_collection(user_id)
     result = await state.postgres.delete_user_data(user_id)
     return {"deleted": True, **result}
 
 
-# ─────────────────────────────────────────────────────────────
-# API key management
-# ─────────────────────────────────────────────────────────────
-
-@app.post("/api/v1/admin/api-keys", response_model=ApiKeyCreateResponse, tags=["admin"])
-async def create_api_key(request: ApiKeyCreateRequest, http_request: Request):
-    """Generate a new API key bound to an existing user. The plaintext key is returned once."""
-    require_admin(http_request)
-    user = await state.postgres.get_user(request.user_id)
-    if user is None:
-        raise HTTPException(status_code=404, detail=f"User '{request.user_id}' not found")
-    from persistag.auth import generate_api_key
-    plaintext, key_hash = generate_api_key()
-    key_prefix = plaintext[:10]
-    record = await state.postgres.create_api_key(
-        name=request.name,
-        user_id=request.user_id,
-        key_hash=key_hash,
-        key_prefix=key_prefix,
-        scope=request.scope,
-    )
-    return ApiKeyCreateResponse(key=plaintext, record=record)
-
-
-@app.get("/api/v1/admin/api-keys", response_model=list[ApiKeyRecord], tags=["admin"])
-async def list_api_keys(http_request: Request, user_id: Optional[str] = Query(None)):
-    """List all API keys (optionally filtered by user_id)."""
-    require_admin(http_request)
-    return await state.postgres.list_api_keys(user_id=user_id)
-
-
-@app.delete("/api/v1/admin/api-keys/{key_id}", tags=["admin"])
-async def revoke_api_key(key_id: str, http_request: Request):
-    """Revoke an API key by its ID."""
-    require_admin(http_request)
-    from uuid import UUID
-    success = await state.postgres.revoke_api_key(UUID(key_id))
-    if not success:
-        raise HTTPException(status_code=404, detail="Key not found or already revoked")
-    return {"revoked": True}
-
-
 @app.get("/api/v1/admin/consolidate/status", response_model=ConsolidationStatus, tags=["admin"])
-async def consolidation_status(http_request: Request):
-    require_admin(http_request)
+async def consolidation_status():
     last = await state.postgres.get_last_consolidation_run()
     return {"last_run": last, "current_run": None}
 
 
 @app.post("/api/v1/admin/consolidate", tags=["admin"])
-async def trigger_consolidation(http_request: Request):
+async def trigger_consolidation():
     """Manually trigger the tag consolidation job (merge, split, prune)."""
-    require_admin(http_request)
     try:
         result = await state.consolidation_service.run(triggered_by="api")
         return result
