@@ -15,6 +15,6 @@
     "graph": "nx graph"
   },
   "devDependencies": {
-    "nx": "^22.0.2"
+    "nx": "^22.6.1"
   }
 }
