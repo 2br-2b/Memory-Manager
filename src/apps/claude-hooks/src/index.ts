@@ -37,21 +37,29 @@ async function main(): Promise<void> {
   const event = (input as Record<string, unknown>)["hook_event_name"] as string | undefined;
 
   try {
+    const logPath = process.env["PERSISTAG_HOOK_LOG"] ?? `${process.env["HOME"] ?? process.env["USERPROFILE"] ?? "."}/persistag-hooks.log`;
+    const log = (msg: string) => import("fs").then((fs) => fs.promises.appendFile(logPath, `${new Date().toISOString()} [${event}] ${msg}\n`).catch(() => {}));
+
     switch (event) {
       case "UserPromptSubmit":
+        await log("firing");
         await handleUserPromptSubmit(input);
+        await log("done");
         break;
       case "Stop":
+        await log("firing");
         await handleStop(input);
+        await log("done");
         break;
       default:
         // Unknown event — ignore silently
         break;
     }
   } catch (err) {
-    // Non-blocking: log and exit non-zero so Claude shows a warning in verbose mode
-    process.stderr.write(`[persistag-hook] ${event} error: ${String(err)}\n`);
-    process.exit(1);
+    // Log to file but never interrupt Claude
+    const logPath = process.env["PERSISTAG_HOOK_LOG"] ?? `${process.env["HOME"] ?? process.env["USERPROFILE"] ?? "."}/persistag-hooks.log`;
+    const line = `${new Date().toISOString()} [${event}] ERROR: ${String(err)}\n`;
+    await import("fs").then((fs) => fs.promises.appendFile(logPath, line).catch(() => {}));
   }
 }
 

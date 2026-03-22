@@ -4,17 +4,17 @@ const STORAGE_KEY = "persistag_api_key";
 
 export function useApiKey(): [string, (key: string) => void, () => void] {
   const [apiKey, setApiKeyState] = useState<string>(
-    () => sessionStorage.getItem(STORAGE_KEY) ?? ""
+    () => localStorage.getItem(STORAGE_KEY) ?? ""
   );
 
   const setApiKey = useCallback((key: string) => {
     const trimmed = key.trim();
-    sessionStorage.setItem(STORAGE_KEY, trimmed);
+    localStorage.setItem(STORAGE_KEY, trimmed);
     setApiKeyState(trimmed);
   }, []);
 
   const clearApiKey = useCallback(() => {
-    sessionStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(STORAGE_KEY);
     setApiKeyState("");
   }, []);
 
@@ -22,5 +22,5 @@ export function useApiKey(): [string, (key: string) => void, () => void] {
 }
 
 export function getStoredApiKey(): string {
-  return sessionStorage.getItem(STORAGE_KEY) ?? "";
+  return localStorage.getItem(STORAGE_KEY) ?? "";
 }

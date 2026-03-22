@@ -7,15 +7,17 @@
     "persistag-hook": "./dist/index.js"
   },
   "scripts": {
-    "build": "tsc",
-    "dev": "tsc --watch",
-    "lint": "tsc --noEmit"
+    "build": "pnpm exec esbuild src/index.ts --bundle --platform=node --format=cjs --outfile=dist/index.js",
+    "dev": "pnpm exec esbuild src/index.ts --bundle --platform=node --format=cjs --outfile=dist/index.js --watch",
+    "lint": "pnpm exec tsc --noEmit"
   },
   "dependencies": {
     "@persistag/api-client": "workspace:*",
     "@persistag/api-types": "workspace:*"
   },
   "devDependencies": {
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.25.0",
     "typescript": "^5.5.3"
   }
 }

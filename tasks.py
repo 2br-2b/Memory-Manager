@@ -183,11 +183,9 @@ def logs(c, service="", tail=50):
 def dev(c):
     """Run the API locally with hot-reload (requires db services running)."""
     c.run(
-        "uv run uvicorn persistag.main:app "
-        "--reload "
-        '--reload-exclude "logs/*" '
-        '--reload-exclude "scripts/*" '
-        "--host 0.0.0.0 --port 8005",
+        "uv run -- uvicorn persistag.main:app"
+        " --reload"
+        " --host 0.0.0.0 --port 8005",
         pty=False,
     )
 

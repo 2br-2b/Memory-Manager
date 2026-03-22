@@ -398,7 +398,7 @@ async def ready():
 @app.post("/api/v1/ingest/turn", response_model=IngestTurnResponse, tags=["ingest"])
 async def ingest_turn(request: IngestTurnRequest, http_request: Request):
     """Log a conversation turn and queue it for memory extraction."""
-    request.user_id = _get_user_id(http_request)
+    request.user_id = _resolve_requested_user_id(http_request, request.user_id)
     ingestion_turns_total.labels(user_id=request.user_id).inc()
     job = await state.ingestion_service.enqueue_turn(request)
     return IngestTurnResponse(

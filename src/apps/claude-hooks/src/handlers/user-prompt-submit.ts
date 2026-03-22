@@ -35,6 +35,6 @@ export async function handleUserPromptSubmit(raw: unknown): Promise<void> {
     session_id: input.session_id,
     role: "user",
     content: prompt,
-    source_label: "claude-code",
+    source_type: "conversation",
   });
 }
