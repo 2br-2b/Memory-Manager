@@ -29,7 +29,7 @@ dependencies = [
     "sentence-transformers>=5.3", # Cross-encoder reranking + local embeddings
     "torch>=2.10",
     # NLP / processing
-    "mmh3>=5.2",                  # MurmurHash for BM25 token IDs + dedup lock keys
+    "mmh3>=5.2.1",                  # MurmurHash for BM25 token IDs + dedup lock keys
     "spacy>=3.8",                 # NER for entropy scoring
     "en-core-web-sm",
     # Observability
