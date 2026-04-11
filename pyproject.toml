@@ -14,7 +14,7 @@ dependencies = [
     "uvicorn[standard]>=0.41",
     # Data validation / settings
     "pydantic>=2.12",
-    "pydantic-settings>=2.13",
+    "pydantic-settings>=2.13.1",
     # LLM routing — supports Ollama, OpenAI, Anthropic, Gemini, OpenRouter, etc.
     "litellm>=1.82",
     # Async HTTP
