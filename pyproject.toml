@@ -39,7 +39,7 @@ dependencies = [
     # Utilities
     "more-itertools>=10.8",
     "python-dateutil>=2.9",
-    "tenacity>=9.1",
+    "tenacity>=9.1.4",
     "prometheus-client>=0.24.1",
 ]
 
