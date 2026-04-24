@@ -16,7 +16,7 @@ dependencies = [
     "pydantic>=2.12",
     "pydantic-settings>=2.13",
     # LLM routing — supports Ollama, OpenAI, Anthropic, Gemini, OpenRouter, etc.
-    "litellm>=1.82",
+    "litellm>=1.83.7",
     # Async HTTP
     "httpx>=0.28",
     # Storage: Postgres
