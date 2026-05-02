@@ -7,7 +7,7 @@
   "types": "./src/index.ts",
   "dependencies": {
     "@persistag/api-types": "workspace:*",
-    "zod": "^4.3.6"
+    "zod": "^4.4.2"
   },
   "scripts": {
     "build": "tsc --pretty false --noEmit",
