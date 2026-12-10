@@ -1,6 +1,8 @@
-# PersisTag
+# Archive disclaimer
 
-Feel free to take my ideas and run with them - just [let me know that you did it](https://codegito.xyz/send-me-a-memo/) and give me credit!
+I never got too far with this project, but you're free to grab whatever parts/ideas you like and use them for your own projects! Just [let me know that you did it](https://codegito.xyz/send-me-a-memo/) and give me credit!
+
+# PersisTag
 
 PersisTag is a self-hosted, long-term memory service for LLM agents. It ingests conversation turns, extracts and stores durable facts, and surfaces relevant memories at retrieval time — so your agents actually remember things across sessions. It exposes a REST API, an MCP server (14 tools for direct use with Claude Desktop / Claude Code), and a React management UI. The repository is organized as an Nx workspace with JavaScript/TypeScript apps and packages under `src/apps/` and `src/packages/`, alongside the Python backend package in `src/persistag/`.
 
